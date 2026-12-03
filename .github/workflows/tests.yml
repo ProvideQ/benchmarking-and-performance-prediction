@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.12"
+          enable-cache: true
+      - run: uv sync --frozen --all-extras
+      - name: Lint and format check
+        run: uv run --frozen ruff check && uv run --frozen ruff format --check
+      - run: uv run --frozen pytest tests -q
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.12"
+          enable-cache: true
+      # Only the docs tools: mkdocstrings reads the source statically, it imports nothing.
+      - run: uv sync --frozen --only-group docs
+      - name: Build the site, failing on any warning
+        run: uv run --frozen --only-group docs mkdocs build --strict

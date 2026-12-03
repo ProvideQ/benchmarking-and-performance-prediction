@@ -1,0 +1,35 @@
+# The reference experiment: every stage, in seconds, with no real solver and no downloads.
+
+[experiment]
+name = "toy"
+problem_type = "toy"
+
+[dataset]
+plugin = "toy_synthetic"
+limit = 60
+
+[features]
+plugin = "toy_features"
+timeout_sec = 10
+
+[[solvers]]
+plugin = "toy_solver"
+time_budget_sec = 0.35
+threads = 1
+time_scale = 0.001
+
+[[tasks]]
+plugin = "runtime_aft"
+runtime_column = "wall_runtime_sec"
+runtime_floor_sec = 0.005
+test_fraction = 0.30
+cv_folds = 2
+optuna_trials = 3
+max_boost_rounds = 50
+early_stopping_rounds = 10
+bootstrap_samples = 50
+seed = 1234
+
+[run]
+num_shards = 2
+max_parallel = 2

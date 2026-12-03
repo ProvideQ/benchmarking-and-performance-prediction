@@ -1,0 +1,9 @@
+# The GNN-described QUBO curve experiment on tiny instances, in about a minute.
+
+extends = "qubo-qrisp-curve-smoke.toml"
+
+[experiment]
+name = "qubo-qrisp-curve-gnn-smoke"
+
+[features]
+plugin = "qubo_gnn"

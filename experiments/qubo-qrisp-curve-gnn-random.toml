@@ -1,0 +1,17 @@
+# qubo-qrisp-curve-gnn.toml with the pretraining taken away: the same architecture, the
+# same pooling, the same columns, but seeded random weights.
+#
+# The control for the pretrained encoder. An untrained GNN is already a reasonable graph
+# feature extractor, so a pretrained model that does no better than this one has learned
+# nothing the downstream task needed -- and that is a result about the objective, not
+# about graph features. Read it against qubo-qrisp-curve-gnn.toml's metrics.
+
+extends = "qubo-qrisp-curve-gnn.toml"
+
+[experiment]
+name = "qubo-qrisp-curve-gnn-random"
+
+[features]
+plugin = "qubo_gnn"
+# Seed 0 is the initialization the pretrained encoder started from.
+random_seed = 0

@@ -1,0 +1,16 @@
+# The model bundles the prediction service image serves, pinned by version and archive hash.
+#
+# Add one by exporting it (`make export-bundle ...`), publishing the .tar.gz as a release
+# asset, and appending:
+#
+#   [[bundle]]
+#   id = "qrisp-qubo-curve"
+#   version = "1.0.0"
+#   url = "https://github.com/ProvideQ/benchmarking-and-performance-prediction/releases/download/qrisp-qubo-curve-1.0.0/qrisp-qubo-curve-1.0.0.tar.gz"
+#   sha256 = "<sha256 of the .tar.gz>"
+#
+# Rolling back is reverting this file and rebuilding the image.
+#
+# Empty until a model trained on ProvideQ's own solver (experiments/provideq-qrisp-curve.toml)
+# has been exported: the models trained so far predict this repository's qrisp_qaoa, not
+# ProvideQ's QrispQuboSolver.

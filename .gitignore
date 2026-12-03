@@ -1,0 +1,30 @@
+# Generated instances
+data/toy
+data/qubo_synthetic
+
+# Outputs
+results/
+# The local MLflow store (bench.core.tracking).
+mlruns/
+bundles/
+serving/models/
+feedback/
+# The built documentation site (mkdocs build).
+site/
+# Local working notes.
+notes/
+
+# Environment and editors
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+.DS_Store
+Thumbs.db

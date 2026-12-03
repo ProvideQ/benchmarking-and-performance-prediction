@@ -1,0 +1,15 @@
+# qubo-qrisp-curve.toml described by the frozen graph encoder instead of by coefficient
+# statistics alone: the same instances, the same QAOA runs, a different description of
+# what a QUBO is.
+#
+# The encoder's nine Volpe columns are the same nine qubo-qrisp-curve.toml uses, computed
+# by the same function, so the difference between the two runs is exactly the 50 added
+# graph columns.
+
+extends = "qubo-qrisp-curve.toml"
+
+[experiment]
+name = "qubo-qrisp-curve-gnn"
+
+[features]
+plugin = "qubo_gnn"

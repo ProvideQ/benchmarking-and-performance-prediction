@@ -1,0 +1,36 @@
+# The reference anytime-curve experiment: every stage, in seconds, with no quantum
+# simulator. A synthetic trace solver stands in for QAOA.
+
+[experiment]
+name = "toy-curve"
+problem_type = "toy"
+
+[dataset]
+plugin = "toy_synthetic"
+limit = 80
+
+[features]
+plugin = "toy_features"
+timeout_sec = 10
+
+[[solvers]]
+plugin = "toy_anytime_solver"
+# Required of every solver. Nothing here runs long enough to reach it.
+time_budget_sec = 10
+threads = 1
+# Steps per trace: the curve's x-axis runs 1..steps.
+steps = 30
+
+[[tasks]]
+plugin = "anytime_curve"
+test_fraction = 0.30
+cv_folds = 2
+optuna_trials = 3
+max_boost_rounds = 100
+early_stopping_rounds = 10
+bootstrap_samples = 50
+seed = 1234
+
+[run]
+num_shards = 2
+max_parallel = 2

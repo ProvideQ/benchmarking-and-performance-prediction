@@ -1,0 +1,29 @@
+# The QUBO curve experiment on tiny instances, in about a minute.
+
+extends = "qubo-qrisp-curve.toml"
+
+[experiment]
+name = "qubo-qrisp-curve-smoke"
+
+[dataset]
+sizes = [8, 10]
+instances_per_size = 10
+
+[[solvers]]
+plugin = "qrisp_qaoa"
+time_budget_sec = 300
+# max_iterations stays at 50: a trace cut off while still rising leaves the ceiling
+# unconstrained. Shots only need to keep the expected energy above shot noise.
+shots = 256
+
+[[tasks]]
+plugin = "anytime_curve"
+test_fraction = 0.30
+cv_folds = 2
+optuna_trials = 3
+max_boost_rounds = 200
+bootstrap_samples = 100
+
+[run]
+num_shards = 4
+max_parallel = 4

@@ -1,0 +1,101 @@
+[project]
+name = "provideq-bench"
+version = "0.1.0"
+description = "Benchmarking and performance prediction for optimization solvers"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+# Shared by the training pipeline and the prediction service, so features and boosters are
+# computed by the same versions on both sides.
+dependencies = [
+    "numpy==2.1.3",
+    "pandas==2.2.3",
+    "scipy==1.14.1",
+    "scikit-learn==1.5.2",
+    # On Linux the CPU-only build: the regular wheel also carries NCCL for GPUs (~430 MB).
+    # It has no macOS wheels. Both install the same `xgboost` module.
+    "xgboost-cpu==2.1.3; sys_platform == 'linux'",
+    "xgboost==2.1.3; sys_platform != 'linux'",
+    # The qubo_gnn encoder's forward pass. Not 2.5+, which pins sympy==1.13.1 exactly, while
+    # qrisp 0.9.8 needs sympy<=1.13.
+    "torch==2.4.1",
+]
+
+[project.scripts]
+# Needs the train extra.
+bench = "bench.cli:app"
+
+[project.optional-dependencies]
+# The training pipeline.
+train = [
+    "optuna==4.1.0",
+    "lifelines==0.30.0",
+    "matplotlib==3.9.2",
+    # The QAOA solver for the QUBO experiments.
+    "qrisp==0.9.8",
+    # The `bench` command line.
+    "typer==0.29.3",
+    # Experiment tracking: params, metrics and artifacts of each training, and its UI.
+    "mlflow==3.18.0",
+]
+# The prediction service. It loads the pipeline's plugins but none of its training-only packages.
+serving = [
+    "fastapi==0.115.6",
+    "uvicorn==0.32.1",
+]
+
+[dependency-groups]
+# The test suite, which covers the pipeline and the service. `uv sync` installs it by default.
+dev = [
+    "pytest==8.3.4",
+    "httpx==0.29.0",
+    "ruff==0.17.6",
+]
+# The documentation site (mkdocs.yml): `uv run --group docs mkdocs serve`.
+docs = [
+    "mkdocs-material==9.8.2",
+    "mkdocstrings[python]==1.0.8",
+]
+
+[tool.uv]
+# The images and CI install exactly what uv.lock records.
+required-version = ">=0.13"
+
+# On Linux the CPU-only torch wheel: PyPI's carries the whole CUDA runtime. macOS has no
+# separate CPU build.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+extend-exclude = ["results", "data", "bundles"]
+
+[tool.ruff.lint]
+# pycodestyle errors, pyflakes, import order, pyupgrade, bugbear.
+select = ["E", "F", "I", "UP", "B"]
+# StrEnum and PEP 695 generics would change how values print and read; not worth it.
+ignore = ["UP042", "UP046", "UP047"]
+
+[tool.ruff.lint.per-file-ignores]
+# Importing the plugin modules is what registers them.
+"src/bench/plugins/__init__.py" = ["F401"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bench"]

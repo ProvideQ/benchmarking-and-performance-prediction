@@ -1,0 +1,53 @@
+# Predict the shape of Qrisp QAOA's anytime curve on a QUBO -- quality against circuit
+# evaluations -- from Volpe's statistical features, computed before solving.
+#
+# The curve's x-axis is the step count, not the wall clock, so unlike a runtime label
+# these traces are valid on any machine, the Mac included.
+
+[experiment]
+name = "qubo-qrisp-curve"
+problem_type = "qubo"
+
+[dataset]
+plugin = "qubo_synthetic"
+families = ["random", "maxcut"]
+sizes = [14, 16, 18, 20]
+# Per family and size: 2 families x 4 sizes x 25 = 200 instances.
+instances_per_size = 25
+
+[features]
+plugin = "qubo_volpe"
+timeout_sec = 60
+
+[[solvers]]
+plugin = "qrisp_qaoa"
+# A safety cap, not the label: an n=20 instance takes ~20 s for 50 evaluations. A run
+# that reaches it is censored and gets no curve.
+time_budget_sec = 1800
+# Recorded, not enforced. The label is counted in steps, so contention only slows a run.
+threads = 1
+depth = 1
+# COBYLA's evaluation budget: the curve runs over steps 1..max_iterations at most.
+max_iterations = 50
+# Measurements per circuit evaluation. Sets what "best energy in a batch" means and how
+# noisy an expected energy is, so it must not vary between runs you compare.
+shots = 5000
+# Seeds the initial angles and the measurement samples.
+seed = 1234
+
+[[tasks]]
+plugin = "anytime_curve"
+# A plain random hold-out, and a tuning CV over the rest.
+test_fraction = 0.20
+cv_folds = 5
+optuna_trials = 100
+max_boost_rounds = 2000
+early_stopping_rounds = 50
+# Resamples of the test set behind the reported interval.
+bootstrap_samples = 1000
+seed = 1234
+
+# Infrastructure, not experiment definition.
+[run]
+num_shards = 16
+max_parallel = 6

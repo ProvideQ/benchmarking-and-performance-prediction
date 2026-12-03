@@ -1,0 +1,64 @@
+site_name: Benchmarking and performance prediction
+site_description: Benchmark optimization solvers and predict their performance for ProvideQ.
+repo_name: ProvideQ/benchmarking-and-performance-prediction
+repo_url: https://github.com/ProvideQ/benchmarking-and-performance-prediction
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+nav:
+  - Overview: index.md
+  - Getting started: getting-started.md
+  - Pipeline: pipeline.md
+  - Experiments: experiments.md
+  - Plugins: plugins.md
+  - Tracking and evaluation: tracking.md
+  - Prediction service: serving.md
+  - API reference:
+      - reference/index.md
+      - Command line: reference/cli.md
+      - Core: reference/core.md
+      - Stages: reference/stages.md
+      - Plugins: reference/plugins.md
+      - Evaluation: reference/evaluation.md
+      - Features: reference/features.md
+      - Serving: reference/serving.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+            show_if_no_docstring: false
+            heading_level: 2
+            merge_init_into_class: true
+            filters: ["!^_"]
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences

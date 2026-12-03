@@ -1,0 +1,44 @@
+{
+  "architecture": {
+    "embedding_dim": 16,
+    "num_layers": 4,
+    "node_input_dim": 3
+  },
+  "corpus": {
+    "generator": "qubo_synthetic",
+    "families": [
+      "random",
+      "maxcut"
+    ],
+    "sizes": [
+      8,
+      12,
+      16,
+      24,
+      32,
+      48,
+      64
+    ],
+    "instances_per_size": 100,
+    "first_index": 100,
+    "instances": 1400,
+    "note": "Indices start clear of the experiments' 000-024, so no instance a downstream model is tested on was seen by this encoder."
+  },
+  "objective": "unsupervised relaxed QUBO energy p^T Q_norm p, per variable",
+  "seed": 0,
+  "learning_rate": 0.001,
+  "batch_size": 16,
+  "epochs_run": 137,
+  "best_epoch": 111,
+  "untrained_validation_energy": -0.0034315388184040785,
+  "best_validation_energy": -0.19911310076713562,
+  "best_train_energy": -0.20067742466926575,
+  "versions": {
+    "torch": "2.4.1",
+    "numpy": "2.1.3"
+  },
+  "host": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "machine": "arm64"
+  }
+}

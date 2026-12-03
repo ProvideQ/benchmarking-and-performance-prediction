@@ -1,0 +1,56 @@
+# Checks a model bundle published as a GitHub Release asset before anyone pins it.
+#
+# Bundles are exported locally (`make export-bundle ...`), because training runs on a
+# dedicated machine and its results/ are not in git. Create a release named
+# <bundle-id>-<version> with the bundle and its training run attached:
+#
+#   gh release create qrisp-qubo-curve-1.0.0 bundles/qrisp-qubo-curve-1.0.0.tar.gz \
+#     bundles/qrisp-qubo-curve-1.0.0-training.tar.gz bundles/qrisp-qubo-curve-1.0.0-training.tar.gz.sha256
+#
+# and this workflow loads it exactly as the prediction service would, failing the run if the
+# bundle would be refused. The printed sha256 goes into serving/models.lock.
+name: verify-bundle
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.12"
+      - name: Install the service's dependencies
+        run: uv sync --frozen --no-dev --extra serving
+      - name: Download the release's bundle archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p downloaded
+          gh release download "${{ github.event.release.tag_name }}" --pattern '*.tar.gz' --pattern '*.sha256' --dir downloaded
+      - name: Check the training archive against its hash
+        run: cd downloaded && sha256sum -c *-training.tar.gz.sha256
+      - name: Unpack and load it exactly as the service would
+        run: |
+          mkdir -p models
+          for archive in downloaded/*.tar.gz; do
+            case "$archive" in *-training.tar.gz) continue ;; esac
+            tar -xzf "$archive" -C models
+          done
+          uv run --frozen --no-dev --extra serving python - <<'PY'
+          from pathlib import Path
+          from bench.serving.bundles import BundleRegistry
+          registry = BundleRegistry.load(Path("models"), 60.0)
+          if registry.rejected or not registry.bundles:
+              raise SystemExit(f"bundle rejected: {registry.rejected}")
+          for bundle in registry.bundles.values():
+              print("ok:", bundle.bundle_id, bundle.version, bundle.problem_type, bundle.solver_id)
+          PY
+      - name: Print the hash for serving/models.lock
+        run: find downloaded -name '*.tar.gz' ! -name '*-training.tar.gz' -exec sha256sum {} +

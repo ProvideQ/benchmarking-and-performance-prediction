@@ -1,0 +1,39 @@
+# The anytime curve of ProvideQ's own Qrisp QAOA solver, the program toolbox-server runs as
+# QrispQuboSolver, so that a model trained here can be served for it. The rest is
+# qubo-qrisp-curve.toml.
+#
+# Needs a toolbox-server checkout with its Qrisp venv:
+#
+#   export PROVIDEQ_TOOLBOX_SERVER_DIR=/path/to/toolbox-server
+#
+# The script starts from a superposition of k-city permutations, so it is meant for
+# TSP-derived QUBOs; the synthetic families have the right sizes but not that structure.
+
+extends = "qubo-qrisp-curve.toml"
+replace = ["solvers"]
+
+[experiment]
+name = "provideq-qrisp-curve"
+
+[dataset]
+# n = k² with k <= size_gate: the script refuses anything else.
+sizes = [9, 16]
+
+[[solvers]]
+plugin = "provideq_qrisp_qubo"
+# A safety cap, not the label. A run that reaches it is censored and gets no curve.
+time_budget_sec = 1800
+threads = 1
+# ProvideQ's "Max Number of Variables" setting, at its default.
+size_gate = 4
+
+# Which ProvideQ solver a model trained here predicts. Read by export_bundle.
+[provideq.provideq_qrisp_qubo]
+problem_type = "QUBO"
+solver_id = "QrispQuboSolver"
+input_formats = ["lp"]
+x_axis_unit = "circuit_evaluations"
+
+[run]
+num_shards = 4
+max_parallel = 4
