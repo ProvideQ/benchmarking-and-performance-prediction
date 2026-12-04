@@ -10,7 +10,11 @@
 #   sha256 = "<sha256 of the .tar.gz>"
 #
 # Rolling back is reverting this file and rebuilding the image.
-#
-# Empty until a model trained on ProvideQ's own solver (experiments/provideq-qrisp-curve.toml)
-# has been exported: the models trained so far predict this repository's qrisp_qaoa, not
-# ProvideQ's QrispQuboSolver.
+
+# Integration test bundle: it does not beat predicting the average curve, so it is for
+# staging only. See the release notes.
+[[bundle]]
+id = "qrisp-qubo-curve"
+version = "0.1.0"
+url = "https://github.com/ProvideQ/benchmarking-and-performance-prediction/releases/download/qrisp-qubo-curve-0.1.0/qrisp-qubo-curve-0.1.0.tar.gz"
+sha256 = "9a8deff4793be69bb8fc9da69ef9eb9614c6514daf4907af6f03ac516db6d63a"
