@@ -1,8 +1,4 @@
-"""A solver that writes an anytime trace it computes: the reference TRACE solver.
-
-Lets the anytime-curve task run end to end in seconds with no quantum simulator, the
-way `toy_solver` does for the runtime task. Nothing is slept or solved.
-"""
+"""A toy solver that writes a computed anytime trace, to run the anytime-curve task in seconds."""
 
 from __future__ import annotations
 
@@ -18,7 +14,7 @@ from bench.core.solvers import Observation, RunRecorder, SolverRun, SolverStatus
 
 @SOLVERS.register
 class ToyAnytimeSolverRunner:
-    """Trace a noisy power law whose shape is derived from the instance."""
+    """Traces a noisy power law whose shape is derived from the instance."""
 
     name = "toy_anytime_solver"
     problem_types = frozenset({"toy"})
@@ -29,21 +25,13 @@ class ToyAnytimeSolverRunner:
         self.steps = steps
 
     def precheck(self) -> None:
-        """Nothing to check: this solver is pure Python and always available."""
+        """Always available."""
 
     def describe_version(self) -> dict[str, str]:
         return {"toy_anytime_solver": "1"}
 
     def _quality_series(self, payload: dict) -> np.ndarray | None:
-        """The best-so-far quality at steps 1..steps, or None for an undefined run.
-
-        Learnable by construction: harder instances saturate lower, and larger ones
-        close the gap more slowly. The noise is seeded from the instance name, so it
-        is noise across instances but reproducible across runs.
-
-        About one instance in ten gets no quality at all, deterministically, so the
-        pipeline's handling of a run with no target is exercised.
-        """
+        """Returns the best-so-far quality per step, or None for about one instance in ten."""
         digest = hashlib.sha256(payload["name"].encode()).digest()
         if digest[4] % 10 == 0:
             return None
@@ -87,5 +75,5 @@ class ToyAnytimeSolverRunner:
         )
         recorder.note(f"stopped: {SolverStatus.COMPLETED.value}")
         metrics = {"final_quality": float(quality[-1])} if np.isfinite(quality[-1]) else {}
-        # The step budget ran out, which is the solver finishing, not censoring.
+        # a used-up step budget is completion, not censoring
         return recorder.run(SolverStatus.COMPLETED, metrics, trace_path)

@@ -1,33 +1,7 @@
-"""Pretrain the QUBO graph encoder, once, offline.
+"""Pretrains the QUBO graph encoder offline and writes tools/qubo_gnn.npz and tools/qubo_gnn.json.
 
-A heavy build-time dependency that the pipeline never needs at run time. The pipeline consumes the artifact --
-`tools/qubo_gnn.npz` -- and nothing else from here.
-
-Unsupervised, following Schuetz et al.: the network proposes a relaxed assignment
-`p in (0,1)^n` and is scored on the objective it achieves, `p^T Q p`. No solver is
-run, no runtime is measured and no label is needed, so the encoder is fitted from the
-instances alone. What it learns is a representation of what makes a QUBO's landscape
-what it is, which is the thing a downstream model wants to know about an instance.
-
-The corpus needs no files and no dataset stage. A `qubo_synthetic` name fixes its
-matrix completely, so a corpus is a list of names and the whole thing is reproducible
-from `--seed` alone.
-
-Its indices start at 100, deliberately clear of the 000-024 the experiments draw.
-The encoder therefore never sees -- even unsupervised, even unlabelled -- an instance
-that a downstream model is later tested on, so "the test set is seen by nothing" stays
-literally true rather than nearly true.
-
-Energies are divided by the variable count. `p^T Q p` grows like n^2, so without that
-the n = 64 instances would dominate the gradient over the n = 8 ones, which defeats
-the point of a corpus deliberately spread across n.
-
-Outputs, both committed to git:
-
-* `tools/qubo_gnn.npz` -- the weights, as a plain array bundle. No pickle, so nothing
-  in the file depends on the torch version that wrote it, and it loads under
-  `allow_pickle=False`.
-* `tools/qubo_gnn.json` -- what produced them: corpus, seed, epochs, energies, versions.
+Unsupervised (Schuetz et al.): minimizes the relaxed energy p^T Q p / n over a synthetic corpus.
+Usage: make gnn-pretrain
 """
 
 from __future__ import annotations
@@ -52,15 +26,14 @@ from bench.plugins.features.qubo_gnn_model import (
     relaxed_energy,
 )
 
-# Spread wide in n so the encoder transfers across sizes, and clear of the experiments'
-# index range so nothing it sees is ever held out downstream.
+# corpus indices start at 100 to stay clear of experiment instances 000-024
 CORPUS_SIZES = (8, 12, 16, 24, 32, 48, 64)
 CORPUS_FIRST_INDEX = 100
 CORPUS_INSTANCES_PER_SIZE = 100
 
 
 class Instance:
-    """One corpus instance, prepared once into the tensors the forward pass wants."""
+    """A corpus instance as tensors for the forward pass."""
 
     def __init__(self, name: str) -> None:
         normalized_matrix, _scale = normalize(generate_instance(name))
@@ -81,7 +54,7 @@ def build_corpus(sizes, instances_per_size: int, first_index: int) -> list[Insta
 
 
 def energy_per_variable(weights: dict, instance: Instance) -> torch.Tensor:
-    """The loss for one instance: its relaxed objective, per variable."""
+    """Returns the relaxed energy per variable."""
     probabilities, _penultimate = forward(weights, instance.node_features, instance.operator)
     return relaxed_energy(probabilities, instance.matrix) / instance.num_variables
 
@@ -117,8 +90,7 @@ def pretrain(arguments: argparse.Namespace) -> dict:
     history = []
     for epoch in range(arguments.epochs):
         order = random_generator.permutation(len(training))
-        # Dense matrices of different sizes do not stack, so a batch is accumulated
-        # rather than vectorized. At these sizes the Python loop is not the cost.
+        # matrices of different sizes do not stack, so accumulate the batch
         for batch_start in range(0, len(order), arguments.batch_size):
             batch = [training[index] for index in order[batch_start : batch_start + arguments.batch_size]]
             optimizer.zero_grad()
@@ -174,7 +146,7 @@ def pretrain(arguments: argparse.Namespace) -> dict:
         "best_epoch": best_epoch,
         "untrained_validation_energy": untrained_validation_energy,
         "best_validation_energy": best_validation_energy,
-        # Of the saved weights, i.e. at best_epoch.
+        # at best_epoch
         "best_train_energy": mean_energy(best_weights, training),
         "versions": {"torch": torch.__version__, "numpy": np.__version__},
         "host": {"platform": platform.platform(), "machine": platform.machine()},

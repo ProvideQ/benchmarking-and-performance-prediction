@@ -1,8 +1,4 @@
-"""Every plugin the pipeline knows about, imported so it registers itself.
-
-Importing this module populates the registries in `bench.core.registry`. Discovery is
-explicit, so a missing plugin is an ImportError at load.
-"""
+"""Imports every plugin so it registers itself in `bench.core.registry`."""
 
 from __future__ import annotations
 

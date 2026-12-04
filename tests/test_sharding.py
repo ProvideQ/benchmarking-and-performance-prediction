@@ -1,4 +1,4 @@
-"""Sharding: every instance is worked on exactly once, and merging refuses double work."""
+"""Tests for sharding and shard merging."""
 
 from __future__ import annotations
 

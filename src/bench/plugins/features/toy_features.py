@@ -13,7 +13,7 @@ TOY_MISSING_SENTINEL = -999.0
 
 @EXTRACTORS.register
 class ToyFeatureExtractor:
-    """Read the numbers back out of a toy instance as features."""
+    """A feature extractor that reads a toy instance's numbers back as features."""
 
     name = "toy_features"
     problem_types = frozenset({"toy"})
@@ -24,7 +24,7 @@ class ToyFeatureExtractor:
         self.timeout_sec = timeout_sec
 
     def precheck(self) -> None:
-        """Nothing to check: this extractor is pure Python and always available."""
+        """Nothing to check."""
 
     def describe_version(self) -> dict[str, str]:
         return {"toy_features": "1"}
@@ -48,6 +48,6 @@ class ToyFeatureExtractor:
             "hardness": f"{hardness:.6f}",
             "log_size": f"{size**0.5:.6f}",
             "never_computed": str(TOY_MISSING_SENTINEL),
-            # A column that is genuinely constant.
+            # constant column
             "always_one": "1.0",
         }

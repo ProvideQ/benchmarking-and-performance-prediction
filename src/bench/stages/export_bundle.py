@@ -1,28 +1,6 @@
-"""Package a trained model as a versioned bundle the prediction service can serve.
+"""Packages a trained model as a versioned bundle for the prediction service, plus its training run archive.
 
-A model directory already holds what predicting needs (`model/`). The bundle adds what it is
-for outside this repository:
-
-* `bundle`    a stable id and a semantic version, so a service can pin it, and the files
-              the extractor needs (`assets/`).
-* `provideq`  the ProvideQ problem type and solver it predicts, the solver code its labels
-              came from, the curve's x-axis and quality, and each feature's range over the
-              training split, so a service can flag instances outside it.
-* `checksums.sha256` over every file, so an altered bundle is refused.
-
-Beside the bundle goes the training run it came from, `<id>-<version>-training.tar.gz` with a
-`.sha256` file, recorded under `bundle.training_archive`: the resolved config, the run
-manifest, the instance list, the features, the solver's records and traces (not its logs),
-and the model directory with its split, metrics and Optuna trials. Its top directory is the
-run id, so unpacked into `results/` it is a run again: published models stay reproducible.
-
-The binding is read from the run's resolved config, keyed by this repository's solver name:
-
-    [provideq.provideq_qrisp_qubo]
-    problem_type = "QUBO"
-    solver_id = "QrispQuboSolver"
-    input_formats = ["lp"]
-    x_axis_unit = "circuit_evaluations"
+The binding is read from the `[provideq.<solver>]` table of the run's resolved config.
 """
 
 from __future__ import annotations
@@ -40,7 +18,7 @@ from typing import Any
 
 import pandas as pd
 
-import bench.plugins  # noqa: F401  -- fills the registries
+import bench.plugins  # noqa: F401  # fills the registries
 from bench.core.bundle import BUNDLE_FORMAT_VERSION, copy_extractor_assets, write_checksums
 from bench.core.dataset import INSTANCE_COLUMN
 from bench.core.inference import load_model_manifest, rebuild_extractor
@@ -56,7 +34,7 @@ NO_QUALITY_DESCRIPTION = {"normalization": None, "description": ""}
 
 
 def training_domain(model: ModelLayout, train_instances: set[str], feature_names: list[str]) -> dict[str, list[float]]:
-    """Each feature's [min, max] over the instances the booster was fitted on."""
+    """Returns each feature's [min, max] over the training instances."""
     matrix = pd.read_csv(model.model_matrix)
     train = matrix[matrix[INSTANCE_COLUMN].isin(train_instances)]
     domain = {}
@@ -82,7 +60,7 @@ def test_metrics(model: ModelLayout) -> dict[str, dict[str, float]]:
 
 
 def maximum_trained_step(model: ModelLayout, train_instances: set[str]) -> float | None:
-    """The longest trace among the training instances, for tasks over traces."""
+    """Returns the longest trace among the training instances, or None."""
     if not model.targets.is_file():
         return None
     targets = pd.read_csv(model.targets)
@@ -106,7 +84,7 @@ def provideq_binding(run: RunLayout, solver: str) -> dict[str, Any]:
 
 
 def write_training_archive(run: RunLayout, model: ModelLayout, solver: str, archive_path: Path) -> dict[str, str]:
-    """Archive what produced the model, plus a sha256sum-style hash file beside it."""
+    """Archives the run that produced the model, without solver logs, and writes its sha256 file."""
     solver_logs = run.solver_logs_dir(solver).resolve()
 
     def without_solver_logs(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
@@ -125,7 +103,7 @@ def write_training_archive(run: RunLayout, model: ModelLayout, solver: str, arch
 
 
 def export_bundle(model_dir: Path, bundle_id: str, version: str, output_dir: Path) -> Path:
-    """Write `<output_dir>/<bundle_id>-<version>/` and its `.tar.gz`; return the directory."""
+    """Writes `<output_dir>/<bundle_id>-<version>/` and its `.tar.gz` and returns the directory."""
     if not BUNDLE_ID.match(bundle_id):
         raise SystemExit(f"ERROR: bundle id {bundle_id!r} must be lowercase letters, digits, '-'")
     if not SEMANTIC_VERSION.match(version):

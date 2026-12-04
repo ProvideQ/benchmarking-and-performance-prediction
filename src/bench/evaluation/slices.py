@@ -1,18 +1,6 @@
-"""Held-out metrics per slice of the instances: where a model is good and where it is weak.
+"""Computes held-out metrics per slice of the instances, e.g. per family or size.
 
-A dataset names the columns of its `instances.csv` worth slicing by in an optional
-`slice_columns` attribute (`qubo_synthetic`: the family and the number of variables). For
-each column and each of its values, the task's own `evaluate` scores the held-out rows in
-that slice. The result is `metrics/slice_metrics.csv`, one row per (slice, value, metric):
-
-    slice, slice_value, metric, value, instances
-
-Slices are small, so there are no bootstrap intervals; `instances` says how much a number
-rests on. Slices with fewer than `MIN_SLICE_INSTANCES` held-out instances are left out.
-
-A baseline a task computes from the rows it is given (the curve task's constant baseline
-predicts the mean of those rows) is, per slice, the slice's own mean: an easier baseline
-to beat on the whole test set, a harder one here.
+A dataset names its slice columns of `instances.csv` in an optional `slice_columns` attribute.
 """
 
 from __future__ import annotations
@@ -30,7 +18,7 @@ COLUMNS = ["slice", "slice_value", "metric", "value", "instances"]
 
 
 def slice_labels(dataset: Any, instances_csv: Path, instances: pd.Series) -> pd.DataFrame:
-    """The slice columns for `instances`, in their order; empty if the dataset declares none."""
+    """Returns the slice columns for `instances`, in their order; empty if the dataset declares none."""
     columns = [column for column in getattr(dataset, "slice_columns", ()) if column]
     if not columns or not instances_csv.is_file():
         return pd.DataFrame(index=range(len(instances)))
@@ -50,7 +38,7 @@ def slice_metrics(
     params: dict[str, Any],
     labels: pd.DataFrame,
 ) -> pd.DataFrame:
-    """The task's metrics on each slice of these rows; `labels` is aligned with them by position."""
+    """Returns the task's metrics per slice; `labels` is aligned with the rows by position."""
     rows = []
     for column in labels.columns:
         values = labels[column].to_numpy()
@@ -67,7 +55,7 @@ def slice_metrics(
 
 
 def headline_metrics(task: Any, table: pd.DataFrame, count: int = 2) -> list[tuple[str, str]]:
-    """The task's first reported metrics that the slice table holds."""
+    """Returns the task's first reported metrics that the slice table holds."""
     present = set(table["metric"])
     return [(name, label) for name, label in task.reported_metrics() if name in present][:count]
 
@@ -90,7 +78,7 @@ def print_slice_table(task: Any, table: pd.DataFrame) -> None:
 
 
 def plot_slices(task: Any, table: pd.DataFrame, figures_dir: Path) -> Path | None:
-    """One panel per slice column: the headline metrics per value, side by side."""
+    """Plots the headline metrics per slice value, one panel per slice column."""
     headline = headline_metrics(task, table)
     if table.empty or not headline:
         return None

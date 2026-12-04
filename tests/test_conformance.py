@@ -1,10 +1,10 @@
-"""Every registered plugin, against the contract it claims to implement."""
+"""Tests that every registered plugin conforms to its contract."""
 
 from __future__ import annotations
 
 import pytest
 
-import bench.plugins  # noqa: F401  -- fills the registries
+import bench.plugins  # noqa: F401  # fills the registries
 from bench.core.dataset import Dataset
 from bench.core.features import FeatureExtractor
 from bench.core.problem import KNOWN_PROBLEM_TYPES

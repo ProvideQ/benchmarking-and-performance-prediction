@@ -1,7 +1,4 @@
-"""The prediction service, end to end over HTTP, with a bundle the real stages trained.
-
-Skipped where the web stack is not installed (`uv sync --extra serving`).
-"""
+"""Tests for the prediction service over HTTP."""
 
 from __future__ import annotations
 
@@ -232,7 +229,7 @@ def test_an_instance_the_bound_solver_refuses_is_unsupported(qubo_model_dir, tmp
 
 
 def test_the_service_loads_without_the_training_only_packages():
-    """The serving extra installs none of them, so nothing the service imports may need them."""
+    """The serving extra does not install them."""
     import subprocess
     import sys
 

@@ -1,9 +1,4 @@
-"""How an instance is described before it is solved.
-
-An extractor is built with its parameters, so a trained model can record them and inference
-can rebuild the same extractor. `missing_sentinel` and `categorical_columns` let the features
-be encoded without knowing which extractor produced them.
-"""
+"""The feature extractor protocol, which describes an instance before it is solved."""
 
 from __future__ import annotations
 
@@ -22,7 +17,7 @@ class FailureReason(str, Enum):
 
 @dataclass(frozen=True)
 class ExtractionFailure:
-    """An instance the extractor could not describe, and why. Recorded, not dropped."""
+    """An instance the extractor could not describe, and why."""
 
     instance: str
     reason: FailureReason
@@ -31,7 +26,7 @@ class ExtractionFailure:
 
 @dataclass(frozen=True)
 class ExtractorSpec:
-    """An extractor's encoding rules, without the extractor, so encoding can be tested alone."""
+    """An extractor's encoding rules, without the extractor."""
 
     name: str
     missing_sentinel: float | None
@@ -39,45 +34,37 @@ class ExtractorSpec:
 
 
 def spec_of(extractor: FeatureExtractor) -> ExtractorSpec:
-    """An extractor's encoding rules."""
+    """Returns an extractor's encoding rules."""
     return ExtractorSpec(extractor.name, extractor.missing_sentinel, extractor.categorical_columns)
 
 
 @runtime_checkable
 class FeatureExtractor(Protocol):
-    """Describe one instance, before it is solved."""
+    """Describes one instance before it is solved."""
 
     # Must equal the name it is registered under.
     name: str
-    # Checked against the dataset's problem type when the config loads.
+    # checked against the dataset's problem type at config load
     problem_types: frozenset[str]
-    # What this extractor prints for a feature it could not compute.
+    # value written for a feature that could not be computed
     missing_sentinel: float | None
-    # Category codes, one-hot encoded later rather than split on as magnitudes.
+    # category codes, one-hot encoded rather than split on as magnitudes
     categorical_columns: frozenset[str]
 
     def precheck(self) -> None:
-        """Raise if this extractor cannot run here, e.g. its weights file is missing."""
+        """Raises if this extractor cannot run here, e.g. its weights file is missing."""
         ...
 
     def describe_version(self) -> dict[str, str]:
-        """What identifies this extractor's version: two runs' features are comparable only if it agrees."""
+        """Returns what identifies this extractor's version."""
         ...
 
     def parameters(self) -> dict[str, object]:
-        """The parameters this was built with.
-
-        A model records them, so inference rebuilds the same extractor: other parameters would
-        give different features under the same column names, without an error.
-        """
+        """Returns the parameters this extractor was built with."""
         ...
 
-    # Optional: assets() -> {parameter: path}, the files the features depend on beyond the
-    # code. Bundle export copies them, and the service points the parameter at its copy.
+    # optional: assets() -> {parameter: path}, the files the features depend on; copied into bundles
 
     def extract(self, instance_path: Path) -> dict[str, str] | ExtractionFailure:
-        """The raw feature row for one instance, or why there isn't one.
-
-        Values stay strings, sentinels included; `build_model_matrix` converts them.
-        """
+        """Returns the raw feature row for one instance as strings, or why there is none."""
         ...

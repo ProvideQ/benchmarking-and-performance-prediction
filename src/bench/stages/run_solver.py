@@ -1,9 +1,4 @@
-"""Run one solver on one shard of the instances: the runs (and traces) the labels come from.
-
-The measurement conditions are part of the result: each solve gets a fixed thread count (one
-by default), a shard's instances run one after another, and a failed run is recorded with the
-status that explains it.
-"""
+"""Runs one solver on one shard of the instances, one after another, and records runs and traces."""
 
 from __future__ import annotations
 
@@ -34,7 +29,7 @@ def main() -> None:
     output_part = shard_output_path(layout.runs(solver.name), arguments.shard_id)
     output_part.parent.mkdir(parents=True, exist_ok=True)
 
-    # From the solver's declaration, not from the keys the first row carried.
+    # columns from the solver's declared metrics
     columns = run_columns(solver.metric_names)
 
     with output_part.open("w", newline="") as handle:

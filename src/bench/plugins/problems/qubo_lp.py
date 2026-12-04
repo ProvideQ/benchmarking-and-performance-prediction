@@ -1,18 +1,7 @@
-"""ProvideQ's QUBO instances as CPLEX LP text, read into and written from the matrix convention.
+"""Reads and writes QUBO instances as CPLEX LP text, as written by ProvideQ.
 
-ProvideQ passes QUBOs between solvers as LP files, for example
-
-    Minimize
-      obj: 0 + [ -32.98 x1 * x1 + 32.98 x1 * x2 + ... ] / 2
-    Subject To
-    Binary
-    x1 x2
-    End
-
-Its solvers read them with gurobipy, so this reader does what gurobipy does: the bracket's
-"/ 2" halves every coefficient inside it, a bare number is a constant, and variables are
-numbered in order of first appearance, objective first. Training and the prediction service
-both use it, so a model always sees one conversion.
+Parses like gurobipy: the bracket's "/ 2" halves every coefficient inside it, and variables are
+numbered in order of first appearance, objective first.
 """
 
 from __future__ import annotations
@@ -64,17 +53,15 @@ class LpQubo:
     matrix: np.ndarray
     # Index i of the matrix is variable_names[i].
     variable_names: tuple[str, ...]
-    # Linear terms outside the quadratic bracket. They are part of the matrix, but a solver
-    # that reads only the bracket (as ProvideQ's Qrisp QAOA does) never sees them.
+    # linear terms outside the bracket, which a bracket-only solver (Qrisp QAOA) ignores
     linear_terms_outside_bracket: int
 
 
 def parse_qubo_lp(text: str) -> LpQubo:
-    """The symmetric QUBO matrix of LP text. Raises ValueError for anything but an
-    unconstrained minimization over binary variables.
+    """Parses LP text into a symmetric QUBO matrix.
 
-    Linear and squared terms go on the diagonal (x² = x), and a cross term b·x_i·x_j is split
-    as Q_ij = Q_ji = b / 2. A constant is accepted and dropped: it shifts every energy alike.
+    Raises ValueError unless it is an unconstrained minimization over binaries. A cross term b·x_i·x_j
+    becomes Q_ij = Q_ji = b / 2; a constant is dropped.
     """
     sections = _split_sections(text)
     if "maximize" in sections:
@@ -111,14 +98,13 @@ def parse_qubo_lp(text: str) -> LpQubo:
 
 
 def write_qubo_lp(qubo_matrix: np.ndarray) -> str:
-    """LP text for a matrix, every term inside the quadratic bracket, variables x1..xn.
+    """Returns LP text for a matrix, every term inside the quadratic bracket, variables x1..xn.
 
-    `parse_qubo_lp` reads back the symmetrized matrix exactly. Every square is written first,
-    zeros included, so that order of first appearance keeps x_i at index i-1.
+    Round-trips through `parse_qubo_lp`; squares are written first, zeros included, to keep x_i at index i-1.
     """
     symmetric = (qubo_matrix + qubo_matrix.T) / 2.0
     names = [f"x{index + 1}" for index in range(symmetric.shape[0])]
-    # Coefficients are doubled to undo the bracket's "/ 2".
+    # doubled to undo the bracket's "/ 2"
     terms = [f"{2.0 * symmetric[index, index]:+.17g} {name} * {name}" for index, name in enumerate(names)]
     for first in range(symmetric.shape[0]):
         for second in range(first + 1, symmetric.shape[0]):
@@ -129,7 +115,7 @@ def write_qubo_lp(qubo_matrix: np.ndarray) -> str:
 
 
 def _split_sections(text: str) -> dict[str, str]:
-    """Section name -> its text. Comments (a backslash to the line's end) are dropped."""
+    """Returns section name -> text, dropping backslash comments."""
     sections: dict[str, list[str]] = {}
     current: str | None = None
     for raw_line in text.splitlines():
@@ -144,7 +130,7 @@ def _split_sections(text: str) -> dict[str, str]:
             sections.setdefault(current, [])
             if not rest:
                 continue
-            # A section may start on its keyword's line, as in "Minimize obj: ...".
+            # e.g. "Minimize obj: ..."
             line = rest
         if current is None:
             raise ValueError(f"LP text before any section: {line!r}")
@@ -153,9 +139,9 @@ def _split_sections(text: str) -> dict[str, str]:
 
 
 def _leading_keyword(line: str) -> tuple[str | None, str]:
-    """The section a line opens, and what follows the keyword on that line."""
+    """Returns the section a line opens and the rest of the line."""
     words = line.split()
-    # Two-word keywords first, so "subject to" wins over a variable named "subject".
+    # two-word keywords first, so "subject to" beats a variable named "subject"
     for length in (2, 1):
         keyword = LP_SECTION_KEYWORDS.get(" ".join(words[:length]).lower())
         if keyword is not None and len(words) >= length:
@@ -185,7 +171,7 @@ class _ObjectiveReader:
         self.variable_index = variable_index
 
     def read(self) -> tuple[list[tuple[str, float]], list[QuadraticTerm]]:
-        # An optional row label, "obj:".
+        # optional row label "obj:"
         if len(self.tokens) >= 2 and self.tokens[0][0] == "name" and self.tokens[1] == ("operator", ":"):
             self.position = 2
         linear_terms: list[tuple[str, float]] = []
@@ -202,11 +188,11 @@ class _ObjectiveReader:
                 linear_terms.append((self._variable(), coefficient))
             elif not had_number and not self._done():
                 raise ValueError(f"unexpected {self.tokens[self.position][1]!r} in the LP objective")
-            # Otherwise a constant, which is dropped.
+            # otherwise a constant, dropped
         return linear_terms, quadratic_terms
 
     def _bracket(self) -> list[QuadraticTerm]:
-        """[ c x * y + c x ^ 2 ... ] optionally followed by / number."""
+        """Reads `[ c x * y + c x ^ 2 ... ]` and an optional `/ number`."""
         self._expect(("operator", "["))
         terms = []
         while not self._done() and not self._at(("operator", "]")):
@@ -231,7 +217,7 @@ class _ObjectiveReader:
         return [(first, second, coefficient / divisor) for first, second, coefficient in terms]
 
     def _signed_coefficient(self) -> tuple[float, bool]:
-        """Any signs and an optional number; whether a number was present."""
+        """Returns the signed coefficient and whether a number was present."""
         sign = 1.0
         while self._at(("operator", "+")) or self._at(("operator", "-")):
             if self._take() == "-":

@@ -1,22 +1,6 @@
 """QAOA on a QUBO with Qrisp's simulator, one trace step per circuit evaluation.
 
-COBYLA optimizes the angles from uniformly random ones. Each step logs the best energy among
-its measured bitstrings and the expected energy, which is what COBYLA minimizes; the quality
-per step is `bench.plugins.problems.qubo.anytime_quality`. The x-axis is the step, not the wall
-clock, so traces are valid on any machine.
-
-The QAOA loop is written out instead of calling `QAOAProblem.run`: on some instances Qrisp
-0.9.8's compiler hides the symbolic angle inside a composite gate that parameter binding
-skips, and every evaluation fails. The loop builds the circuit with numeric angles at each
-step and otherwise does what `run` does for `init_type="random"`.
-
-The solve runs in a spawned child, because an exception inside COBYLA's Fortran callback
-aborts the interpreter instead of propagating. The parent enforces the time budget by
-terminating the child and keeps the steps it flushed.
-
-    COMPLETED   the optimizer converged or used its iteration budget (not censored)
-    TIME_LIMIT  terminated at time_budget_sec; the partial trace is kept
-    ERROR       the instance would not load, or the child failed; see the log
+COBYLA optimizes the angles in a spawned child, which is terminated at the time budget.
 """
 
 from __future__ import annotations
@@ -43,7 +27,7 @@ from bench.plugins.solvers.qubo_trace import (
     finish_qubo_run,
 )
 
-# Seconds a terminated child gets to exit before it is killed outright.
+# Seconds a terminated child gets before it is killed.
 TERMINATE_GRACE_SEC = 10.0
 
 
@@ -56,28 +40,17 @@ def run_qaoa_in_child(
     shots: int,
     seed: int,
 ) -> None:
-    """The variational loop, run in the child process. Module-level so spawn can import it.
-
-    Sends the child's stdout and stderr to the instance's log at the file-descriptor
-    level, so Qrisp's progress output and a fatal-error dump both land there rather
-    than in the shard's console.
-    """
+    """Runs the variational loop in the child process, logging to `log_path`."""
     log_descriptor = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
     os.dup2(log_descriptor, 1)
     os.dup2(log_descriptor, 2)
 
-    # Must happen before Qrisp simulates anything. Importing `plugins` imports xgboost,
-    # which loads its own OpenMP runtime. Numba, which runs Qrisp's parallel measurement
-    # kernels, then picks its OpenMP threading layer. From about 12 qubits up, the two
-    # corrupt each other's memory and the child segfaults inside Qrisp's simulator,
-    # deterministically. Numba's own workqueue layer shares nothing with OpenMP.
+    # before any simulation: Numba's OpenMP layer segfaults Qrisp beside xgboost's OpenMP
     import numba
 
     numba.config.THREADING_LAYER = "workqueue"
 
-    # numpy 2 on Apple's Accelerate raises spurious floating-point flags inside matmul (the
-    # probabilities match an independent state-vector simulation to 5e-8). Left in, they bury
-    # each instance's log.
+    # silence spurious floating-point flags of numpy 2 matmul on Apple's Accelerate
     warnings.filterwarnings("ignore", message=".*encountered in matmul", category=RuntimeWarning)
 
     from qrisp import QuantumArray, QuantumVariable, h
@@ -89,8 +62,7 @@ def run_qaoa_in_child(
     qrisp_cost_function = create_QUBO_cl_cost_function(qubo_matrix)
     cost_operator = create_QUBO_cost_operator(qubo_matrix)
 
-    # Qrisp draws its measurement samples from numpy's global generator, and the initial
-    # angles below come from it too, so this seeds the whole run.
+    # Qrisp samples from numpy's global generator, so this seeds the whole run
     np.random.seed(seed)
 
     with open(partial_trace_path, "w", newline="") as handle:
@@ -100,7 +72,7 @@ def run_qaoa_in_child(
         step = 0
 
         def evaluate_angles(angles: np.ndarray) -> float:
-            """One circuit evaluation: prepare the QAOA state at these angles, measure, log."""
+            """Prepares the QAOA state at these angles, measures it and logs one step."""
             nonlocal step
             step += 1
 
@@ -112,8 +84,7 @@ def run_qaoa_in_child(
                 RX_mixer(quantum_argument, angles[layer + depth])
             counts = quantum_argument.get_measurement(shots=shots)
 
-            # Keys are Qrisp outcome arrays of '0'/'1', with the i-th entry as x_i --
-            # the order Qrisp's own cost function reads them in.
+            # the i-th entry of an outcome is x_i, as in Qrisp's cost function
             bitstrings = np.array([[int(bit) for bit in outcome] for outcome in counts])
             best_in_batch = float(energies(bitstrings, qubo_matrix).min())
             expected_energy = float(qrisp_cost_function(counts))
@@ -121,7 +92,7 @@ def run_qaoa_in_child(
             handle.flush()
             return expected_energy
 
-        # As QAOAProblem.run with init_type="random": uniform on [0, pi/2] per angle.
+        # uniform on [0, pi/2], as QAOAProblem.run with init_type="random"
         initial_angles = np.random.rand(2 * depth) * np.pi / 2
         minimize(
             evaluate_angles,
@@ -154,8 +125,7 @@ class QrispQaoaRunner:
         self.seed = seed
 
     def precheck(self) -> None:
-        # Looked up rather than imported: importing Qrisp takes seconds, and every stage
-        # loads the experiment.
+        # not imported: importing Qrisp takes seconds
         if importlib.util.find_spec("qrisp") is None:
             raise ModuleNotFoundError("Qrisp is not installed in this environment. `uv sync --extra train`.")
 
@@ -173,11 +143,7 @@ class QrispQaoaRunner:
         log_path: Path,
         trace_path: Path,
     ) -> SolverRun:
-        """Never raises: a failed solve is an ERROR row.
-
-        `threads` is not enforced. The label is counted in steps, so contention between
-        concurrent solves slows the run down without changing what it measures.
-        """
+        """Solves one instance, returning an ERROR run instead of raising."""
         recorder = RunRecorder(self.name, instance_path, time_budget_sec, log_path)
         recorder.note(
             f"instance={instance_path.name} depth={self.depth} max_iterations={self.max_iterations} "
@@ -203,7 +169,7 @@ class QrispQaoaRunner:
         time_budget_sec: float,
         note: Callable[[str], None],
     ) -> SolverStatus:
-        """Run the loop in a spawned child under the budget; say how it ended."""
+        """Runs the loop in a spawned child under the budget and returns how it ended."""
         context = multiprocessing.get_context("spawn")
         child = context.Process(
             target=run_qaoa_in_child,

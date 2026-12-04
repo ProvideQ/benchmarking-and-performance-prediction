@@ -1,4 +1,4 @@
-"""Every stage, on the toy runtime experiment."""
+"""End-to-end tests on the toy runtime experiment."""
 
 from __future__ import annotations
 
@@ -132,8 +132,6 @@ def test_metrics_carry_a_bootstrap_interval(model_dir: Path):
 
 
 def test_predictions_carry_the_interval_and_the_budget_risk(model_dir: Path):
-    """The point estimate alone is not the prediction: the interval and P(exceeds)
-    are what the censored instances are read through."""
     predictions = pd.read_csv(model_dir / "predictions" / "predictions.csv")
 
     assert predictions["interval"].eq(0.80).all()
@@ -143,13 +141,11 @@ def test_predictions_carry_the_interval_and_the_budget_risk(model_dir: Path):
     assert (predictions["interval_lower_sec"] < predictions["predicted_runtime_sec"]).all()
     assert (predictions["predicted_runtime_sec"] < predictions["interval_upper_sec"]).all()
 
-    # The same columns `predict` prints for one instance, so a run's record and a
-    # prediction cannot drift apart.
+    # same columns `predict` prints
     assert {"interval_lower_sec", "interval_upper_sec", "probability_exceeds_budget"} <= set(predictions.columns)
 
 
 def test_a_wider_interval_reports_wider_bounds():
-    """The width is a parameter, not a property of the fitted model."""
     import numpy as np
 
     from bench.plugins.tasks.runtime_aft import RuntimeDistribution

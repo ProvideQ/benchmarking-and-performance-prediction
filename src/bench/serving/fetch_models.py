@@ -1,14 +1,8 @@
-"""Download the bundles `models.lock` pins, verify them, and unpack them for the service.
+"""Downloads the bundles pinned in `models.lock`, verifies their SHA-256 and unpacks them.
 
     python -m bench.serving.fetch_models --lock serving/models.lock --into serving/models
 
-Each entry names a bundle, its version, where its `.tar.gz` lives (a GitHub Release asset)
-and the archive's SHA-256. An archive whose hash differs is refused: the lock file is the
-record of exactly which models an image serves, and a silently different download would
-make that record false. Inside, the bundle's own `checksums.sha256` is checked again when
-the service loads it.
-
-A `url` may also be a local path, for building an image from bundles exported on this host.
+A `url` may also be a local path.
 """
 
 from __future__ import annotations
@@ -44,7 +38,7 @@ def install_bundle(entry: dict, model_dir: Path) -> Path:
         if digest != entry["sha256"]:
             raise SystemExit(f"ERROR: {name}: archive sha256 {digest} does not match the lock's {entry['sha256']}")
         with tarfile.open(archive) as bundle:
-            # "data" refuses absolute paths, links out of the tree and device files.
+            # "data" refuses absolute paths, links out of the tree and device files
             bundle.extractall(scratch, filter="data")
         if not (Path(scratch) / name / "model.json").is_file():
             raise SystemExit(f"ERROR: {name}: the archive does not contain {name}/model.json")

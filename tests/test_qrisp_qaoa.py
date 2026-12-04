@@ -1,7 +1,4 @@
-"""The Qrisp QAOA solver, on instances small enough to simulate in a few seconds.
-
-Skipped when Qrisp is not installed; it needs no licence, so `make test` should run it.
-"""
+"""Tests for the Qrisp QAOA solver."""
 
 from __future__ import annotations
 
@@ -21,9 +18,7 @@ from bench.plugins.solvers.qrisp_qaoa import QrispQaoaRunner
 
 @pytest.fixture
 def instance_path(tmp_path):
-    # 12 qubits, not fewer: that is where Qrisp's simulator switches to its parallel
-    # kernels, which segfaulted beside xgboost's OpenMP until the solver pinned Numba's
-    # threading layer. A smaller instance would not notice a regression.
+    # 12 qubits: Qrisp switches to parallel kernels here (regression test for the OpenMP segfault)
     path = tmp_path / "maxcut_n12_000.npy"
     np.save(path, generate_instance(path.name))
     return path
@@ -82,16 +77,14 @@ def test_the_expectation_quality_is_measured_against_the_exact_optimum(instance_
     assert run.metrics["optimum_energy"] == pytest.approx(optimum)
     assert run.metrics["optimum_energy"] <= run.metrics["best_energy"]
 
-    # Recomputed from the raw column the trace keeps.
+    # recompute from the raw column
     uniform = run.metrics["uniform_expected_energy"]
     best_expected = np.minimum.accumulate(np.minimum(trace["expected_energy"].to_numpy(), uniform))
     assert np.allclose(trace["quality"], (uniform - best_expected) / (uniform - optimum))
 
 
 def test_an_instance_that_broke_qrisps_parameter_binding_solves(tmp_path):
-    # QAOAProblem.run fails on this instance at its first evaluation: Qrisp's compiler
-    # hides the symbolic angle inside a composite gate that binding skips. The solver's
-    # own loop builds numeric circuits and must not be affected.
+    # QAOAProblem.run fails on this instance; the solver's own loop must not
     path = tmp_path / "random_n08_002.npy"
     np.save(path, generate_instance(path.name))
 
@@ -112,7 +105,7 @@ def test_the_time_budget_terminates_the_child_and_censors(instance_path, tmp_pat
 
     run = runner.solve(
         instance_path=instance_path,
-        # Shorter than it takes the child to import Qrisp.
+        # shorter than the child's Qrisp import
         time_budget_sec=0.5,
         threads=1,
         log_path=tmp_path / "budget.log",

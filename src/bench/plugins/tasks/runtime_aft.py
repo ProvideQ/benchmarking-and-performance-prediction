@@ -1,12 +1,6 @@
-"""Predict censored runtime with an XGBoost AFT model.
+"""Predicts censored runtime with an XGBoost AFT model.
 
-`survival:aft` takes each observation as an interval, which records a cut-off run
-without inventing a runtime for it:
-
-    solved   -> y_lower = y_upper = runtime      the runtime is known
-    censored -> y_lower = runtime, y_upper = inf it only exceeds what we measured
-
-The output is a distribution: log T = f(x) + sigma * Z.
+A censored run is the interval [runtime, inf). The output is the distribution log T = f(x) + sigma * Z.
 """
 
 from __future__ import annotations
@@ -31,18 +25,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("runtime_aft")
 
-# XGBoost's three AFT noise distributions, and what each puts on Z. 'extreme' is the
-# smallest-extreme-value (Gumbel-min) law, CDF 1 - exp(-exp(z)), which XGBoost
-# implements under that name and scipy calls gumbel_l.
+# XGBoost's AFT noise distributions for Z; 'extreme' is Gumbel-min, CDF 1 - exp(-exp(z)).
 BASE_DISTRIBUTIONS = {
     "normal": stats.norm,
     "logistic": stats.logistic,
     "extreme": stats.gumbel_l,
 }
 
-# The same in every trial, because they define the problem rather than tune it.
-# `gamma` stays 0: it penalises splits by loss reduction, as `min_child_weight` and
-# `reg_lambda` already do.
+# Fixed in every trial.
 FIXED_PARAMETERS: dict[str, Any] = {
     "objective": "survival:aft",
     "eval_metric": "aft-nloglik",
@@ -52,16 +42,14 @@ FIXED_PARAMETERS: dict[str, Any] = {
 
 BOOSTER_ARTIFACT = "booster.json"
 
-# The reported interval, when the task's parameters do not name one. Two-sided, so
-# 0.80 reports the 10th and 90th percentiles.
+# Default two-sided interval; 0.80 reports the 10th and 90th percentiles.
 DEFAULT_INTERVAL = 0.80
 
 
 class RuntimeDistribution:
-    """A location and a spread, not a single runtime.
+    """A runtime distribution given by a location and a spread.
 
-    `location_sec` is exp(f(x)), the point where Z = 0 the median only when the
-    distribution is symmetric.
+    `location_sec` is exp(f(x)), the median only when the distribution is symmetric.
     """
 
     def __init__(self, location_sec: np.ndarray, sigma: float, distribution: str) -> None:
@@ -79,31 +67,17 @@ class RuntimeDistribution:
         return BASE_DISTRIBUTIONS[self.distribution]
 
     def quantile(self, q: float) -> np.ndarray:
-        """The q-th quantile of T, in seconds.
-
-        log T = log(location) + sigma * Z, so a quantile of T is the location times
-        exp(sigma * z), for z that quantile of the base distribution.
-        """
+        """Returns the q-th quantile of T in seconds, location * exp(sigma * z_q)."""
         return self.location_sec * np.exp(self.sigma * self._base.ppf(q))
 
     def probability_exceeds(self, budget_sec: float) -> np.ndarray:
-        """P(T > budget), which is what solver recommendation needs.
-
-        T > b when Z > (log b - log location) / sigma, so this is the base
-        distribution's survival function there.
-        """
+        """Returns P(T > budget), the base survival function at (log b - log location) / sigma."""
         with np.errstate(divide="ignore"):
             z = (np.log(budget_sec) - np.log(self.location_sec)) / self.sigma
         return self._base.sf(z)
 
     def columns(self, params: dict[str, Any]) -> dict[str, Any]:
-        """The location, the interval around it, and the risk of exceeding the budget.
-
-        The point estimate alone throws away the half of the model that matters here:
-        the tail governs the instances that exhaust the budget, and P(exceeds) is what
-        a solver recommendation asks for. `interval` and `time_budget_sec` are constant
-        down the file on purpose, so the bounds say what they are without model.json.
-        """
+        """Returns the location, the interval around it, and the risk of exceeding the budget."""
         interval_width = float(params.get("interval", DEFAULT_INTERVAL))
         budget = float(params["time_budget_sec"])
         tail = (1.0 - interval_width) / 2.0
@@ -128,18 +102,14 @@ class RuntimeDistribution:
 
 
 class AftModel:
-    """The fitted booster"""
+    """The fitted booster."""
 
     def __init__(self, booster: xgb.Booster) -> None:
         self.booster = booster
 
     @staticmethod
     def _loss_parameters(booster: xgb.Booster) -> tuple[str, float]:
-        """The distribution and scale, read off the booster itself.
-
-        Not off `optuna/best_params.json`, which holds what the search chose and stops
-        matching the moment anyone refits by hand.
-        """
+        """Returns the loss distribution and scale, read off the booster itself."""
         configuration = json.loads(booster.save_config())
         loss = configuration["learner"]["objective"]["aft_loss_param"]
         return (
@@ -184,14 +154,7 @@ class RuntimeAftTask:
         return ["runtime_sec", "censored", "status", "y_lower", "y_upper"]
 
     def build_targets(self, runs: pd.DataFrame, run_dir: Path, params: dict[str, Any]) -> pd.DataFrame:
-        """Terminal runs to the AFT censoring interval.
-
-        Applies the floor to the label before the bounds come from it, so one floor
-        covers the bounds and the metrics.
-
-        Takes `censored` as the solver set it, from the status. Re-deriving it from the
-        runtime would misread every solve that overran its budget during start-up.
-        """
+        """Turns terminal runs into AFT censoring intervals, flooring the runtime first."""
         runtime_column = params.get("runtime_column", "wall_runtime_sec")
         floor = float(params["runtime_floor_sec"])
 
@@ -205,8 +168,6 @@ class RuntimeAftTask:
                 "censored": censored,
                 "status": runs["status"],
                 "y_lower": runtime,
-                # A censored instance's runtime is known only to exceed what we
-                # measured, which is what the infinite upper bound says.
                 "y_upper": np.where(censored, np.inf, runtime),
             }
         )
@@ -221,15 +182,11 @@ class RuntimeAftTask:
         return targets
 
     def stratification_labels(self, targets: pd.DataFrame) -> np.ndarray:
-        """The censoring flag: censored instances are the minority, and their share must not drift."""
+        """Returns the censoring flag, so the share of censored instances does not drift."""
         return targets["censored"].to_numpy(dtype=bool).astype(int)
 
     def search_space(self, trial: optuna.Trial, params: dict[str, Any]) -> dict[str, Any]:
-        """One trial's parameters.
-
-        Omits `num_boost_round`: early stopping in the tuning CV decides the rounds and
-        the refit follows it. Each range spans where that parameter does something.
-        """
+        """Returns one trial's parameters; early stopping decides the rounds."""
         seed = int(params["seed"])
         return {
             **FIXED_PARAMETERS,
@@ -248,7 +205,7 @@ class RuntimeAftTask:
     def _make_cv_folds(
         self, event_observed: np.ndarray, cv_folds: int, seed: int
     ) -> list[tuple[np.ndarray, np.ndarray]]:
-        """Folds stratified on censoring, as index pairs for `xgb.cv` (see `stratification_labels`)."""
+        """Returns folds stratified on censoring, as index pairs for `xgb.cv`."""
         splitter = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=seed)
         placeholder = np.zeros(len(event_observed))
         return [
@@ -263,13 +220,13 @@ class RuntimeAftTask:
         params: dict[str, Any],
         output_dir: Path,
     ) -> AftModel:
-        """Tune with a stratified CV, then refit on everything given."""
+        """Tunes with a stratified CV, then refits on everything given."""
         seed = int(params["seed"])
         cv_folds = int(params["cv_folds"])
 
         lower_bounds = targets["y_lower"].to_numpy(dtype=float)
         upper_bounds = targets["y_upper"].to_numpy(dtype=float)
-        # An instance is an observed event exactly when its AFT interval is a point.
+        # observed event exactly when the AFT interval is a point
         event_observed = np.isfinite(upper_bounds)
 
         folds = self._make_cv_folds(event_observed, cv_folds, seed)
@@ -380,11 +337,7 @@ class RuntimeAftTask:
         )
 
     def prediction_row(self, prediction: RuntimeDistribution, params: dict[str, Any]) -> dict[str, Any]:
-        """One instance's prediction.
-
-        The columns predictions.csv carries, as scalars, taken from `columns()` so what `predict`
-        prints and what a run recorded cannot drift apart.
-        """
+        """Returns one instance's prediction as scalars, taken from `columns()` to match predictions.csv."""
         reported = prediction.columns(params)
 
         def scalar(value: Any) -> Any:

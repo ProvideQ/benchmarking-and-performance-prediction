@@ -1,4 +1,4 @@
-"""Every experiment config resolves, and its dataset, solvers and tasks accept their parameters."""
+"""Tests for the experiment configs."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-import bench.plugins  # noqa: F401  -- fills the registries
+import bench.plugins  # noqa: F401  # fills the registries
 from bench.core.config import _build_dataset, _check_task_parameters, _split_plugin, load_toml
 from bench.core.registry import SOLVERS, TASKS
 from bench.core.solvers import constructor_params
@@ -17,12 +17,12 @@ EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments"
 @pytest.mark.parametrize("config", sorted(EXPERIMENTS.glob("*.toml")), ids=lambda path: path.name)
 def test_every_config_resolves_and_its_plugins_accept_their_parameters(config):
     document = load_toml(config)
-    # Raises for a key the dataset neither is located by nor selects with.
+    # raises on an unknown dataset key
     _build_dataset(_split_plugin(document["dataset"], "dataset"))
 
     for section in document["solvers"]:
         parameters = {key: value for key, value in section.items() if key != "plugin"}
-        # Builds the plugin, so a misspelt parameter fails here.
+        # fails on a misspelt parameter
         SOLVERS.create(section["plugin"], constructor_params(parameters))
 
     for section in document["tasks"]:

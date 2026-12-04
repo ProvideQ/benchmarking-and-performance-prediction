@@ -1,13 +1,4 @@
-"""What actually happened after a prediction: the solver's real trace, kept for later.
-
-ProvideQ sends one record per solved (sub-)problem whose solver wrote a trace. Each record
-holds the instance (so it can be described again by any future extractor), the solver and
-its code version, the prediction the user was shown if there was one, and the raw trace.
-That is enough to measure the deployed model's error, and to turn real usage into
-training data.
-
-SQLite on a mounted volume: one writer, a few records an hour, nothing to operate.
-"""
+"""Stores feedback records, the real solver traces after a prediction, in SQLite."""
 
 from __future__ import annotations
 

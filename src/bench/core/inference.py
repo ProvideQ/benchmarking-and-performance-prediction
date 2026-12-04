@@ -1,4 +1,4 @@
-"""Predicting from a trained model directory: shared by `predict` and the prediction service."""
+"""Prediction from a trained model directory, shared by `predict` and the prediction service."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from bench.core.registry import EXTRACTORS
 
 
 class DescriptionFailed(Exception):
-    """The extractor could not describe the instance; carries its ExtractionFailure."""
+    """Raised when the extractor cannot describe an instance; carries its ExtractionFailure."""
 
     def __init__(self, failure: ExtractionFailure) -> None:
         super().__init__(f"could not describe {failure.instance} [{failure.reason.value}]: {failure.detail}")
@@ -32,11 +32,7 @@ def load_model_manifest(model_dir: Path) -> dict[str, Any]:
 def rebuild_extractor(
     manifest: dict[str, Any], timeout_sec: float | None = None, parameter_overrides: dict | None = None
 ):
-    """The extractor exactly as the training run configured it.
-
-    Only the timeout is the caller's own. `parameter_overrides` says where an artifact lives
-    on this host (a bundle's copy of the encoder weights), never what a feature means.
-    """
+    """Rebuilds the extractor as the training run configured it."""
     record = manifest["feature_extractor"]
     params = {**record["params"], **(parameter_overrides or {})}
     if timeout_sec is not None:
@@ -45,10 +41,7 @@ def rebuild_extractor(
 
 
 def extract_raw_row(extractor, instance_path: Path) -> dict[str, str]:
-    """The extractor's row for one instance, as the `features` stage records it. Raises DescriptionFailed.
-
-    Separate from aligning it to a model, so one row can serve several models.
-    """
+    """Returns the extractor's raw row for one instance, or raises DescriptionFailed."""
     raw_row = extractor.extract(instance_path)
     if isinstance(raw_row, ExtractionFailure):
         raise DescriptionFailed(raw_row)

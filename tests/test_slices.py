@@ -1,4 +1,4 @@
-"""Slice metrics: the held-out metrics per family, written by training, drawn by evaluation."""
+"""Tests for the per-family slice metrics."""
 
 from __future__ import annotations
 

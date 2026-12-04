@@ -1,4 +1,4 @@
-"""Close out a sharded stage: merge the parts, summarize, record the manifest."""
+"""Merges the shard parts of a stage, summarizes them and records the manifest."""
 
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ def merge_shard_files(
     output_path: Path,
     allow_empty: bool,
 ) -> int:
-    """Concatenate shard CSVs into one file. Returns the number of rows written."""
+    """Concatenates shard CSVs into one file and returns the row count."""
     frames = []
     header: list[str] | None = None
 
     for shard_path in sorted(shard_paths):
-        # A shard whose instances all failed leaves a zero-byte file.
+        # a shard whose instances all failed leaves an empty file
         if shard_path.stat().st_size == 0:
             continue
         frame = pd.read_csv(shard_path)
@@ -44,7 +44,6 @@ def merge_shard_files(
                 f"another shard count? Delete {output_path.parent}/*.part-* and re-run the stage."
             )
     elif allow_empty and header is not None:
-        # Legitimately empty: a failures file with no failures is good.
         merged = pd.DataFrame(columns=header)
     else:
         raise SystemExit(
@@ -58,7 +57,7 @@ def merge_shard_files(
 
 
 def merge(final_path: Path, allow_empty: bool) -> int:
-    """Concatenate a stage's shard parts into its final output, then remove them."""
+    """Merges a stage's shard parts into its final output and removes them."""
     pattern = shard_output_path(final_path, 0).name.replace("part-0000", "part-*")
     parts = sorted(final_path.parent.glob(pattern))
     if not parts:

@@ -1,9 +1,4 @@
-"""Model bundles, as `export-bundle` writes them, loaded and checked for serving.
-
-A bundle that fails any check (a file altered after export, encoder weights other than the
-ones its features were computed with) is refused rather than served with a warning: its
-curves would look plausible and mean nothing.
-"""
+"""Loads and verifies model bundles for serving; a bundle that fails a check is rejected."""
 
 from __future__ import annotations
 
@@ -23,22 +18,21 @@ logger = logging.getLogger("bench.serving.bundles")
 
 
 class BundleRejected(Exception):
-    """A bundle directory that must not be served, and why."""
+    """Raised when a bundle directory must not be served."""
 
 
 @dataclass
 class LoadedBundle:
-    """One servable model: its manifest, the extractor rebuilt from it, and the model."""
+    """A servable model with its manifest, rebuilt extractor and solver."""
 
     directory: Path
     manifest: dict[str, Any]
     extractor: Any
     task: Any
     model: Any
-    # Built, never run: the service only asks it whether it can run an instance.
+    # never run, only asked for its refusal
     solver: Any
-    # Bundles whose extractors share this fingerprint describe an instance identically, so
-    # one extraction serves all of them.
+    # equal fingerprints share one extraction
     extractor_fingerprint: str = field(default="")
 
     @property
@@ -66,7 +60,7 @@ class LoadedBundle:
         return {"unit": self.binding["x_axis"]["unit"], "maxTrained": self.binding["x_axis"]["max_trained"]}
 
     def describe(self) -> dict[str, Any]:
-        """What GET /v1/models says about this bundle."""
+        """Returns the bundle's entry in GET /v1/models."""
         binding = self.binding
         return {
             "modelId": self.bundle_id,
@@ -92,7 +86,7 @@ def extractor_fingerprint(manifest: dict[str, Any]) -> str:
 
 
 def load_bundle(directory: Path, extraction_timeout_sec: float) -> LoadedBundle:
-    """Load one bundle directory. Raises BundleRejected with the reason."""
+    """Loads one bundle directory or raises `BundleRejected`."""
     try:
         verify_checksums(directory)
         manifest = json.loads((directory / "model.json").read_text())
@@ -108,7 +102,7 @@ def load_bundle(directory: Path, extraction_timeout_sec: float) -> LoadedBundle:
     extractor_record = manifest["feature_extractor"]
     extractor = rebuild_extractor(manifest, extraction_timeout_sec, overrides)
     extractor.precheck()
-    # The weights decide what the features mean; the recorded hash says which they were.
+    # the encoder weights must match training
     recorded_version = extractor_record.get("version", {})
     current_version = extractor.describe_version()
     for key in ("weights_sha256", "architecture"):
@@ -136,7 +130,7 @@ def load_bundle(directory: Path, extraction_timeout_sec: float) -> LoadedBundle:
 
 @dataclass
 class BundleRegistry:
-    """Every bundle under a directory that passed its checks, by (problem type, solver id)."""
+    """The accepted bundles of a directory, by (problem type, solver id)."""
 
     bundles: dict[tuple[str, str], LoadedBundle]
     rejected: dict[str, str]
@@ -155,7 +149,7 @@ class BundleRegistry:
                 continue
             key = (bundle.problem_type, bundle.solver_id)
             if key in bundles:
-                # Two models for one solver: refuse to guess which one the user meant.
+                # at most one bundle per solver
                 rejected[directory.name] = f"another bundle already serves {key}: {bundles[key].directory.name}"
                 logger.error("bundle %s rejected: duplicate binding %s", directory.name, key)
                 continue

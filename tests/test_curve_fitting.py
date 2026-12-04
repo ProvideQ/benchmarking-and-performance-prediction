@@ -1,4 +1,4 @@
-"""The power-law fit, and how the curve task turns runs into targets."""
+"""Tests for the power-law fit and curve targets."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def test_a_flat_trace_fits_and_says_its_amplitude_is_unconstrained():
 
     assert fit.converged
     assert "gap_amplitude" in fit.parameters_at_bound
-    # No variance to explain: R² is undefined, not perfect.
+    # no variance: R² is undefined
     assert np.isnan(fit.r_squared)
 
 

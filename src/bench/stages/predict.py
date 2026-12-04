@@ -1,8 +1,4 @@
-"""Predict for one new instance with a trained model.
-
-Takes a model directory, not a run or a config: the extractor and everything else come from
-its `model.json`.
-"""
+"""Predicts for one new instance with a trained model directory."""
 
 from __future__ import annotations
 
@@ -12,7 +8,7 @@ import platform
 import sys
 from pathlib import Path
 
-import bench.plugins  # noqa: F401  -- fills the registries
+import bench.plugins  # noqa: F401  # fills the registries
 from bench.core.features import spec_of
 from bench.core.inference import DescriptionFailed, extract_raw_row, load_model_manifest, rebuild_extractor
 from bench.core.layout import ModelLayout
@@ -21,8 +17,7 @@ from bench.features.encoding import align_to_model
 
 
 def warn_on_host_mismatch(recorded: dict) -> None:
-    """Say so when the model was trained on another machine type, but do not refuse: anything
-    measured in time, a feature or a runtime label, is that machine's."""
+    """Warns when the model was trained on another machine type."""
     trained_on = recorded.get("host", {}).get("machine")
     current = platform.machine()
     if trained_on and trained_on != current:
@@ -35,7 +30,7 @@ def warn_on_host_mismatch(recorded: dict) -> None:
 
 
 def describe_for_model(extractor, instance_path: Path, feature_names: list[str]):
-    """One instance as the frame the model was fitted on. Raises DescriptionFailed."""
+    """Returns the instance's features aligned to the model's columns."""
     return align_to_model(extract_raw_row(extractor, instance_path), spec_of(extractor), feature_names)
 
 

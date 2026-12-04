@@ -1,8 +1,6 @@
-"""A TOML file to a validated experiment, with every plugin built.
+"""Loads a TOML experiment config into a validated experiment with every plugin built.
 
-Checked before any results directory exists: every named plugin exists, the dataset's
-problem type is one every extractor and solver handles, some solver produces what each task
-requires, and every plugin's `precheck()` passes.
+Everything is checked before any results directory exists, including each plugin's `precheck()`.
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ from bench.core.solvers import SolverRunner, constructor_params
 from bench.core.tasks import TRAINING_PARAMETERS, PredictionTask
 from bench.core.toml_writer import dump_toml
 
-# The key that names a section's plugin; the section's other keys are its parameters.
+# the key naming a section's plugin; its other keys are parameters
 PLUGIN_KEY = "plugin"
 
 
@@ -36,8 +34,7 @@ class PluginConfig:
 
 @dataclass(frozen=True)
 class RunConfig:
-    """Machine settings, not part of the experiment. Recorded anyway: too many parallel solves
-    contend and inflate measured runtimes."""
+    """Machine settings, recorded but not part of the experiment."""
 
     num_shards: int = 8
     max_parallel: int = 4
@@ -50,7 +47,7 @@ class ExperimentConfig:
     name: str
     problem_type: str
     source_path: Path
-    # The merged document, after `extends` is resolved.
+    # merged document, after `extends`
     document: dict[str, Any]
 
     dataset: Dataset
@@ -64,12 +61,11 @@ class ExperimentConfig:
 
     @property
     def resolved_toml(self) -> str:
-        """The resolved config, as the text copied into the run directory."""
+        """Returns the resolved config as copied into the run directory."""
         return dump_toml(self.document)
 
     def time_budget_sec(self, solver: str) -> float:
-        """The budget declared under a solver. `train` and `evaluate` check it against the one the
-        run enforced (`Stage.recorded_time_budget`)."""
+        """Returns the time budget declared for a solver."""
         return float(self.solver_params[solver]["time_budget_sec"])
 
     def threads(self, solver: str) -> int:
@@ -77,12 +73,7 @@ class ExperimentConfig:
 
 
 def _merge_section(base: Any, override: Any) -> Any:
-    """Per-section merge, for `extends`.
-
-    Tables merge key by key. Arrays of tables merge by plugin name, so a config
-    can override one key of one solver without restating the rest. Anything else
-    is replaced.
-    """
+    """Merges for `extends`: tables by key, arrays of tables by plugin name, anything else replaced."""
     if isinstance(base, dict) and isinstance(override, dict):
         merged = dict(base)
         for key, value in override.items():
@@ -104,7 +95,7 @@ def _merge_section(base: Any, override: Any) -> Any:
 
 
 def load_toml(path: Path, _seen: tuple[Path, ...] = ()) -> dict[str, Any]:
-    """Read a config, resolving `extends` against the file's own directory."""
+    """Reads a config, resolving `extends` against the file's own directory."""
     path = path.resolve()
     if path in _seen:
         chain = " -> ".join(p.name for p in (*_seen, path))
@@ -115,8 +106,7 @@ def load_toml(path: Path, _seen: tuple[Path, ...] = ()) -> dict[str, Any]:
     document = tomllib.loads(path.read_text())
 
     parent_name = document.pop("extends", None)
-    # Sections that override the parent's wholesale instead of merging into it, e.g. a
-    # config that swaps the solver: [[solvers]] would otherwise add to the parent's.
+    # sections that replace the parent's instead of merging, e.g. a swapped [[solvers]]
     replaced = document.pop("replace", [])
     if parent_name is None:
         return document
@@ -165,11 +155,7 @@ def _check_problem_type(problem_type: str, plugin: Any, kind: str) -> None:
 
 
 def _build_dataset(config: PluginConfig) -> tuple[Dataset, dict[str, Any]]:
-    """The dataset and its instance selection, from one [dataset] table.
-
-    Keys the constructor takes say where the instances live (`root`); the rest select which.
-    A key that is neither is an error, so a misspelt selection cannot go unnoticed.
-    """
+    """Builds the dataset from its constructor keys and returns the other keys as its instance selection."""
     dataset_class = DATASETS.plugin_class(config.plugin)
     location_keys = set(inspect.signature(dataset_class).parameters)
     dataset = dataset_class(**{key: value for key, value in config.params.items() if key in location_keys})
@@ -181,9 +167,8 @@ def _build_dataset(config: PluginConfig) -> tuple[Dataset, dict[str, Any]]:
 
 
 def load_experiment(path: Path) -> ExperimentConfig:
-    """Load, resolve and validate. Raises rather than return a broken experiment."""
-    # Imported here, not at module scope, so core does not depend on plugins.
-    # The import is what fills the registries.
+    """Loads, resolves and validates an experiment config."""
+    # fills the registries; local so core does not depend on plugins
     import bench.plugins  # noqa: F401
 
     path = Path(path).resolve()
@@ -246,7 +231,7 @@ def load_experiment(path: Path) -> ExperimentConfig:
         tasks[config.plugin] = task
         task_params[config.plugin] = config.params
 
-    # Last, because these are the slow checks.
+    # slow checks last
     dataset.ensure_available()
     for plugin in (extractor, *solvers.values()):
         plugin.precheck()

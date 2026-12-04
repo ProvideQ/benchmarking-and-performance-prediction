@@ -1,4 +1,4 @@
-"""Installing pinned bundles: the lock's hash is the gate, and archives cannot escape."""
+"""Tests for installing pinned model bundles."""
 
 from __future__ import annotations
 

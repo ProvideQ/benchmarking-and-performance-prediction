@@ -1,17 +1,6 @@
-"""The prediction service: ProvideQ asks it what each candidate solver will do on an instance.
+"""The prediction service, a FastAPI app under /v1.
 
-    uvicorn bench.serving.app:app --port 8090
-
-Configuration, all from the environment (this is deployment, not experiment):
-
-    PREDICTOR_MODEL_DIR            bundles to serve, one directory each   (serving/models)
-    PREDICTOR_FEEDBACK_DB          SQLite file for feedback records        (feedback/feedback.db)
-    PREDICTOR_MAX_EXTRACTIONS      concurrent feature extractions          (1)
-    PREDICTOR_EXTRACTION_TIMEOUT   seconds a request may spend extracting features (60);
-                                   keep it below toolbox-server's prediction timeout (90)
-    PREDICTOR_MAX_INSTANCE_BYTES   largest instance accepted               (20000000)
-
-The API is versioned under /v1. Its client is toolbox-server's HttpPerformancePredictor.
+Run with `uvicorn bench.serving.app:app --port 8090`. Configured by `PREDICTOR_*` environment variables, see `Settings`.
 """
 
 from __future__ import annotations
@@ -29,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-import bench.plugins  # noqa: F401  -- fills the registries the bundles are rebuilt from
+import bench.plugins  # noqa: F401  # fills the plugin registries
 from bench.serving.bundles import BundleRegistry
 from bench.serving.feedback import FeedbackStore
 from bench.serving.predictions import PredictionService
@@ -87,11 +76,7 @@ class BodyTooLarge(Exception):
 
 
 class BodySizeLimit:
-    """Refuses a request body over `limit` bytes while it arrives, before anything parses it.
-
-    Counts the received chunks rather than trusting Content-Length, so a chunked upload is
-    bounded too.
-    """
+    """Refuses a request body over `limit` bytes while it arrives, chunked uploads included."""
 
     def __init__(self, app: ASGIApp, limit: int) -> None:
         self.app = app
@@ -120,8 +105,7 @@ class BodySizeLimit:
                     raise BodyTooLarge
             return message
 
-        # FastAPI answers an error while reading the body with its own 400; that answer is
-        # replaced by the 413.
+        # replaces FastAPI's 400 for the aborted read with the 413
         async def replacing_send(message: Message) -> None:
             nonlocal refused
             if not too_large:
@@ -165,8 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.feedback.close()
 
     application = FastAPI(title="ProvideQ performance predictor", version="1", lifespan=lifespan)
-    # The instance is JSON-escaped in the body (an LP's newlines double), and feedback adds a
-    # trace beside it; `check_size` below holds the instance itself to the exact limit.
+    # loose bound: JSON escaping and the feedback trace grow the body; `check_size` is exact
     application.add_middleware(BodySizeLimit, limit=2 * settings.max_instance_bytes + 1_000_000)
 
     def check_size(instance: str) -> None:
@@ -175,12 +158,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.get("/v1/health")
     def health() -> dict[str, str]:
-        """Liveness: the process answers."""
+        """Returns ok while the process runs."""
         return {"status": "ok"}
 
     @application.get("/v1/ready")
     def ready(request: Request) -> JSONResponse:
-        """Readiness: at least one bundle loaded. Rejected bundles are listed with the reason."""
+        """Returns 200 once a bundle is loaded, else 503; lists rejected bundles."""
         registry: BundleRegistry = request.app.state.registry
         body = {"models": len(registry.bundles), "rejected": registry.rejected}
         return JSONResponse(body, status_code=200 if registry.bundles else 503)
@@ -194,8 +177,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if problemType is None or bundle.problem_type == problemType
         ]
 
-    # Sync handlers run on FastAPI's thread pool, so a long extraction does not block the
-    # event loop; the service's own pool bounds how many run at once.
+    # sync handler: runs on FastAPI's thread pool, off the event loop
     @application.post("/v1/predictions")
     def predict(request: Request, body: PredictionRequest) -> dict[str, Any]:
         check_size(body.instance)

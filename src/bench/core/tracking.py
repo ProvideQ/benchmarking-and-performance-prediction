@@ -1,9 +1,6 @@
-"""Experiment tracking with MLflow: a searchable view across runs; the run directory stays the record.
+"""Optional MLflow experiment tracking; the run directory stays the record.
 
-One MLflow run per trained model, in the experiment named after the config's `[experiment] name`,
-with a nested run per Optuna trial. The store is `MLFLOW_TRACKING_URI`, by default
-`sqlite:///mlruns/mlflow.db`. Skipped without MLflow (the service's image) or with
-`BENCH_TRACKING=off`, and an MLflow error never fails a stage.
+Disabled with `BENCH_TRACKING=off` or without MLflow; an MLflow error never fails a stage.
 """
 
 from __future__ import annotations
@@ -47,7 +44,7 @@ def _mlflow() -> Any:
 
     uri = tracking_uri()
     if uri.startswith("sqlite:///") and not uri.startswith("sqlite:////"):
-        # A relative SQLite path: its directory must exist before MLflow opens the file.
+        # relative SQLite path: create its directory first
         Path(uri.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     mlflow.set_tracking_uri(uri)
     return mlflow
@@ -55,15 +52,15 @@ def _mlflow() -> Any:
 
 @contextmanager
 def _guarded(what: str) -> Iterator[None]:
-    """Tracking is a side record: a failure is reported, never raised."""
+    """Logs any error in the block as a warning instead of raising it."""
     try:
         yield
-    except Exception as error:  # any MLflow error, by design
+    except Exception as error:  # any MLflow error
         logger.warning("MLflow tracking skipped (%s): %s", what, error)
 
 
 def _finite(metrics: dict[str, Any]) -> dict[str, float]:
-    """MLflow rejects NaN and infinity; an undefined metric is left out."""
+    """Drops non-finite metrics, which MLflow rejects."""
     return {
         name: float(value)
         for name, value in metrics.items()
@@ -72,7 +69,7 @@ def _finite(metrics: dict[str, Any]) -> dict[str, float]:
 
 
 def _flatten(prefix: str, value: Any) -> dict[str, Any]:
-    """Nested parameters as dotted keys, the form MLflow params take."""
+    """Flattens nested parameters to dotted keys for MLflow."""
     if isinstance(value, dict):
         flat: dict[str, Any] = {}
         for key, inner in value.items():
@@ -84,7 +81,7 @@ def _flatten(prefix: str, value: Any) -> dict[str, Any]:
 
 
 def _metric_key(name: str) -> str:
-    """MLflow keys allow letters, digits, `_ - . /` and spaces; anything else becomes `_`."""
+    """Replaces characters MLflow keys disallow with `_`."""
     return "".join(character if character.isalnum() or character in "_-./ " else "_" for character in name)
 
 
@@ -101,7 +98,7 @@ def log_training(
     artifacts: list[Path],
     optuna_dir: Path,
 ) -> None:
-    """One MLflow run for one trained model, with a nested run per Optuna trial."""
+    """Logs one MLflow run per trained model, with a nested run per Optuna trial."""
     if not enabled():
         return
     with _guarded("training"):
@@ -132,7 +129,7 @@ def log_training(
 
 
 def _metric_table_to_metrics(table: pd.DataFrame) -> dict[str, Any]:
-    """test_metrics.csv rows: metric, split, value, interval bounds."""
+    """Converts test_metrics.csv rows to MLflow metrics."""
     metrics: dict[str, Any] = {}
     for row in table.itertuples(index=False):
         prefix = "test" if row.split == "test" else str(row.split)
@@ -144,7 +141,7 @@ def _metric_table_to_metrics(table: pd.DataFrame) -> dict[str, Any]:
 
 
 def _slice_table_to_metrics(table: pd.DataFrame) -> dict[str, Any]:
-    """slice_metrics.csv rows: slice column, slice value, metric, value."""
+    """Converts slice_metrics.csv rows to MLflow metrics."""
     return {
         _metric_key(f"slice.{row.slice}={row.slice_value}.{row.metric}"): row.value
         for row in table.itertuples(index=False)
@@ -166,7 +163,7 @@ def _log_optuna_trials(mlflow: Any, optuna_dir: Path, experiment_id: str) -> Non
 
 
 def log_figures(experiment: str, run_id: str, task: str, solver: str, figures: list[Path]) -> None:
-    """Attach the evaluation figures to the training's MLflow run."""
+    """Attaches the evaluation figures to the training's MLflow run."""
     if not enabled() or not figures:
         return
     with _guarded("figures"):

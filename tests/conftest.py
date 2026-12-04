@@ -1,4 +1,4 @@
-"""Shared fixtures: whole pipeline runs, trained once per session by the real stages."""
+"""Shared fixtures that run the whole pipeline once per session."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-# The stages track to MLflow by default; the suite must not write mlruns/ into the checkout.
-# test_tracking turns it on against a temporary store.
+# keep the suite from writing mlruns/ into the checkout
 os.environ["BENCH_TRACKING"] = "off"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +30,7 @@ def run_stage(stage: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 def experiment_config(directory: Path, base: str, dataset: str = "", extra: str = "") -> Path:
-    """A config extending experiments/<base> whose instances are generated under `directory`."""
+    """Writes a config extending experiments/<base> with instances under `directory`."""
     path = directory / "experiment.toml"
     path.write_text(
         f'extends = "{(EXPERIMENTS / base).as_posix()}"\n\n'
@@ -43,7 +42,7 @@ def experiment_config(directory: Path, base: str, dataset: str = "", extra: str 
 def run_pipeline(
     config: Path, run_dir: Path, solver: str, task: str, num_shards: int = 2, evaluate: bool = True
 ) -> Path:
-    """Every stage of one experiment, the shards of each sharded stage in parallel."""
+    """Runs every stage of one experiment, shards in parallel."""
     common = ["--config", str(config), "--run-dir", str(run_dir)]
 
     def sharded(stage: str, *arguments: str) -> None:
@@ -93,7 +92,7 @@ def export(run_dir: Path, task: str, solver: str, bundle_id: str) -> Path:
 
 @pytest.fixture(scope="session")
 def toy_run(tmp_path_factory) -> Path:
-    """The toy runtime experiment, every stage."""
+    """Runs the toy runtime experiment."""
     root = tmp_path_factory.mktemp("toy")
     return run_pipeline(
         experiment_config(root, "toy.toml"), root / "20260716-000000-toytoy", "toy_solver", "runtime_aft"
@@ -102,7 +101,7 @@ def toy_run(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="session")
 def toy_curve_run(tmp_path_factory) -> Path:
-    """The toy anytime-curve experiment, every stage, bound to a made-up ProvideQ solver."""
+    """Runs the toy anytime-curve experiment, bound to a made-up ProvideQ solver."""
     root = tmp_path_factory.mktemp("toy_curve")
     config = experiment_config(
         root,
@@ -122,7 +121,7 @@ def toy_curve_bundle(toy_curve_run: Path) -> Path:
 
 @pytest.fixture(scope="session")
 def qubo_curve_bundle(tmp_path_factory) -> Path:
-    """A small Qrisp QAOA curve model on Volpe features that reads ProvideQ's LP instances."""
+    """Trains and exports a small Qrisp QAOA curve model on Volpe features."""
     root = tmp_path_factory.mktemp("qubo_curve")
     config = experiment_config(
         root,

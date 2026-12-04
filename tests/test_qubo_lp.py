@@ -1,8 +1,4 @@
-"""ProvideQ's LP format against this repository's QUBO matrix convention.
-
-`tests/data/provideq_qubo.lp` is a verbatim copy of ProvideQ's example instance
-(toolbox-server: toolbox/src/main/resources/edu/kit/provideq/toolbox/solvers/qubo/qubo.lp).
-"""
+"""Tests for parsing ProvideQ's QUBO LP format; `data/provideq_qubo.lp` is a verbatim copy of ProvideQ's example."""
 
 from __future__ import annotations
 
@@ -24,7 +20,7 @@ def all_bitstrings(num_variables: int) -> np.ndarray:
 
 
 def energy_from_terms(bits, linear, quadratic, constant):
-    """The LP objective evaluated term by term, the way a reader of the file would."""
+    """Evaluates the LP objective term by term."""
     value = constant
     for index, coefficient in linear.items():
         value += coefficient * bits[index]

@@ -1,4 +1,4 @@
-"""The QUBO instance convention, the synthetic dataset, the Volpe features, and the quality."""
+"""Tests for the QUBO problem, synthetic dataset and Volpe features."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def test_a_name_always_generates_the_same_matrix(tmp_path):
     second = QuboSyntheticDataset(root=tmp_path / "second")
 
     first.instances(families=["random", "maxcut"], sizes=[6], instances_per_size=2)
-    # A different selection that shares one instance.
+    # different selection, one shared instance
     second.instances(families=["maxcut"], sizes=[6, 8], instances_per_size=1)
 
     shared = "maxcut_n06_000.npy"
@@ -115,14 +115,14 @@ def test_the_exact_optimum_is_the_minimum_over_every_assignment_across_chunks():
     matrix = generate_instance("random_n09_005.npy")
     enumerated_minimum = energies(all_bitstrings(9), matrix).min()
 
-    # Chunks of 8 assignments, so the enumeration crosses many chunk boundaries.
+    # chunks of 8 assignments, so many chunk boundaries are crossed
     assert exact_minimum_energy(matrix, chunk_bits=3) == pytest.approx(enumerated_minimum)
     assert exact_minimum_energy(matrix) == pytest.approx(enumerated_minimum)
 
 
 def test_anytime_quality_runs_from_random_guessing_to_the_optimum():
     uniform, optimum = 0.0, -8.0
-    # A probe worse than random guessing, progress, a relapse, then the optimum itself.
+    # worse than random, progress, relapse, optimum
     expected_energy = np.array([1.0, -2.0, -1.0, -6.0, -8.0])
 
     quality = anytime_quality(expected_energy, uniform, optimum)

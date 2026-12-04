@@ -1,9 +1,6 @@
-"""What a prediction looks like on the wire, per task.
+"""Builds the response body of a prediction, per task.
 
-The caller -- ProvideQ's toolbox-server, and through it the web UI -- should be able to plot
-a curve without knowing its formula, and still have the formula for anything cleverer. So a
-curve response carries the family and parameters, points sampled from it, and derived
-numbers computed here with the same functions the training pipeline evaluates curves with.
+A curve response carries the curve's family and parameters, sampled points and derived numbers.
 """
 
 from __future__ import annotations
@@ -21,9 +18,9 @@ from bench.plugins.tasks.anytime_curve import (
 )
 from bench.plugins.tasks.curve_fitting import PARAMETER_NAMES, power_law, steps_to_reach_share_of_ceiling
 
-# Steps sampled when the bundle does not say how far its traces ran: what `predict` reports.
+# used when the bundle does not record max_trained
 DEFAULT_SAMPLED_STEPS = max(REPORTED_STEPS)
-# At most this many points per curve; the rest of the range is spaced logarithmically.
+# points per curve; longer ranges are spaced logarithmically
 MAXIMUM_SAMPLES = 60
 
 
@@ -55,7 +52,7 @@ def anytime_curve_response(bundle, prediction) -> dict[str, Any]:
         "derived": {
             "stepsToShareOfCeiling": {
                 "share": REPORTED_SHARE_OF_CEILING,
-                # Null rather than a number read off the power law far past any trace.
+                # null when extrapolated far past the trained range
                 "steps": (
                     steps_to_share
                     if math.isfinite(steps_to_share) and steps_to_share <= EXTRAPOLATION_FACTOR * maximum_step

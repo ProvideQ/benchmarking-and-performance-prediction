@@ -1,4 +1,4 @@
-"""Every stage, on the toy anytime-curve experiment: the TRACE path end to end."""
+"""End-to-end tests on the toy anytime-curve experiment."""
 
 from __future__ import annotations
 
@@ -85,7 +85,6 @@ def test_the_model_records_both_artifacts(model_dir: Path):
 
     assert recorded["task"] == TASK
     assert recorded["artifacts"] == ["booster.json", "target_scaling.json"]
-    # How the labels were produced travels with the model.
     assert recorded["solver_params"]["steps"] == 30
 
 

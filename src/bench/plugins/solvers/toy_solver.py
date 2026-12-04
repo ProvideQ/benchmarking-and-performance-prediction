@@ -1,4 +1,4 @@
-"""A solver that sleeps for a time it computes, and censors past the budget."""
+"""A toy solver that sleeps for a computed time and censors past the budget."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from bench.core.solvers import Observation, RunRecorder, SolverRun, SolverStatus
 
 @SOLVERS.register
 class ToySolverRunner:
-    """Sleep for a deterministic time derived from the instance."""
+    """Sleeps for a deterministic time derived from the instance."""
 
     name = "toy_solver"
     problem_types = frozenset({"toy"})
@@ -24,18 +24,13 @@ class ToySolverRunner:
         self.time_scale = time_scale
 
     def precheck(self) -> None:
-        """Nothing to check: this solver is pure Python and always available."""
+        """Always available."""
 
     def describe_version(self) -> dict[str, str]:
         return {"toy_solver": "1"}
 
     def _intended_runtime_sec(self, payload: dict) -> float:
-        """What this instance takes.
-
-        Learnable by construction: runtime rises with size and hardness. The jitter is
-        seeded from the instance name, so it is noise across instances but reproducible
-        across runs.
-        """
+        """Returns the runtime of this instance, rising with size and hardness."""
         digest = hashlib.sha256(payload["name"].encode()).digest()
         jitter = 0.9 + 0.2 * (digest[3] / 255.0)
         return payload["size"] * (1.0 + 8.0 * payload["hardness"]) * self.time_scale * jitter
@@ -56,7 +51,6 @@ class ToySolverRunner:
             return recorder.run(SolverStatus.ERROR)
 
         intended = self._intended_runtime_sec(payload)
-        # Stops at the budget and reports why, as a real solver does.
         if intended >= time_budget_sec:
             time.sleep(time_budget_sec)
             status = SolverStatus.TIME_LIMIT

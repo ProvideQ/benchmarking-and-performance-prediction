@@ -1,28 +1,7 @@
-"""Predict the shape of a solver's anytime curve from an instance's features.
+"""Predicts the power-law parameters of a solver's anytime curve from instance features.
 
-Each solver trace -- quality against step -- is fitted with the power law in
-`bench.plugins.tasks.curve_fitting`:
-
-    q(s) = quality_ceiling − gap_amplitude · s^(−decay_exponent)
-
-and the three fitted parameters become the instance's targets. One multi-output
-XGBoost booster predicts all three, tuned by one Optuna study. The targets are
-standardized with the training set's mean and deviation first, because the booster's
-eval metric averages the outputs' errors and would otherwise be dominated by whichever
-parameter has the widest range.
-
-Generic over TRACE solvers, with one requirement on them: quality lies in [0, 1]. The
-fit's bounds assume it, so a trace outside that range is a wiring error and raises.
-
-Which runs yield no target, and why, is recorded per instance in `fit_status`:
-
-    ok                 fitted; the only status with targets
-    fit_failed         the least-squares fit did not converge
-    too_few_points     fewer points than the power law needs to be identified
-    quality_undefined  the solver wrote no quality for this run
-    time_limit         cut off by the wall-clock budget, so the trace is a prefix of a
-                       different length than every other instance's
-    solver_error       the run failed; `build_model_matrix` drops these anyway
+One multi-output XGBoost booster predicts the standardized parameters of
+`bench.plugins.tasks.curve_fitting`. Trace quality must lie in [0, 1].
 """
 
 from __future__ import annotations
@@ -59,7 +38,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("anytime_curve")
 
 
-# The same in every trial, because they define the problem rather than tune it.
+# Fixed in every trial.
 FIXED_PARAMETERS: dict[str, Any] = {
     "objective": "reg:squarederror",
     "eval_metric": "rmse",
@@ -70,25 +49,22 @@ FIXED_PARAMETERS: dict[str, Any] = {
 BOOSTER_ARTIFACT = "booster.json"
 TARGET_SCALING_ARTIFACT = "target_scaling.json"
 
-# How much a quality slightly outside [0, 1] is forgiven, for floating-point round-off.
+# Round-off tolerance for quality outside [0, 1].
 QUALITY_RANGE_TOLERANCE = 1e-9
 
-# What `predict` and the service report. Presentation only: nothing is fitted or scored on these.
+# What `predict` and the service report; presentation only.
 REPORTED_STEPS = (1, 5, 10, 25, 50)
 REPORTED_SHARE_OF_CEILING = 0.9
-# A saturation step beyond this many times the curve's range is read off the power law far
-# outside any trace it was fitted to (a ceiling at its bound can put it at millions), so it
-# is reported as not reached instead of as a number.
+# Saturation steps beyond this limit are extrapolations and reported as not reached.
 EXTRAPOLATION_FACTOR = 10
 EXTRAPOLATION_LIMIT_STEPS = EXTRAPOLATION_FACTOR * max(REPORTED_STEPS)
 
-# Below this spread the quality ceiling is effectively a constant, and an R² over it
-# says nothing.
+# Below this spread the ceiling is effectively constant and its R² meaningless.
 NEAR_CONSTANT_STANDARD_DEVIATION = 0.02
 
 
 class FitStatus(str, Enum):
-    """Why an instance does or does not have targets. See the module docstring."""
+    """Why an instance does or does not have targets."""
 
     OK = "ok"
     FIT_FAILED = "fit_failed"
@@ -104,7 +80,7 @@ def predicted_column(parameter_name: str) -> str:
 
 @dataclass(frozen=True)
 class TargetScaling:
-    """The training set's mean and deviation per target, to undo the standardization."""
+    """The training set's mean and deviation per target, to undo standardization."""
 
     means: np.ndarray
     standard_deviations: np.ndarray
@@ -112,8 +88,7 @@ class TargetScaling:
     @classmethod
     def from_training(cls, targets: np.ndarray) -> TargetScaling:
         deviations = targets.std(axis=0)
-        # A target that does not vary standardizes to zero rather than to a division by
-        # zero; the booster then predicts its mean.
+        # a constant target standardizes to zero
         deviations = np.where(deviations > 0.0, deviations, 1.0)
         return cls(means=targets.mean(axis=0), standard_deviations=deviations)
 
@@ -157,7 +132,7 @@ class CurvePrediction:
         self.parameters = np.asarray(parameters, dtype=float).reshape(-1, len(PARAMETER_NAMES))
 
     def columns(self, params: dict[str, Any]) -> dict[str, Any]:
-        """The fitted parameters. Nothing here depends on the task's params."""
+        """Returns the predicted parameters as columns."""
         return {predicted_column(name): self.parameters[:, index] for index, name in enumerate(PARAMETER_NAMES)}
 
     def summary(self) -> dict[str, Any]:
@@ -188,14 +163,13 @@ class CurveModel:
 
     def predict(self, features: pd.DataFrame) -> CurvePrediction:
         standardized = self.booster.predict(xgb.DMatrix(features)).reshape(-1, len(PARAMETER_NAMES))
-        # Every fitted target lies inside the fit's bounds, so a prediction outside them
-        # describes a curve no trace could have produced; it is clipped back.
+        # clip to the fit's bounds, which every target lies within
         parameters = np.clip(self.scaling.restore(standardized), LOWER_BOUNDS, UPPER_BOUNDS)
         return CurvePrediction(parameters)
 
 
 def fit_one_trace(trace: pd.DataFrame) -> dict[str, Any]:
-    """One trace to its targets and fit diagnostics, as one targets.csv row (minus `instance`)."""
+    """Returns one trace's targets and fit diagnostics as a targets.csv row without `instance`."""
     finite = trace[np.isfinite(trace["quality"].astype(float))]
     row: dict[str, Any] = {name: np.nan for name in PARAMETER_NAMES}
     row[OBSERVED_STEPS_COLUMN] = float(trace["step"].max()) if len(trace) else np.nan
@@ -236,10 +210,7 @@ class AnytimeCurveTask:
         return [*PARAMETER_NAMES, OBSERVED_STEPS_COLUMN]
 
     def build_targets(self, runs: pd.DataFrame, run_dir: Path, params: dict[str, Any]) -> pd.DataFrame:
-        """One row per run: the fitted parameters, or why there are none.
-
-        Takes `censored` as the solver set it, from its status, like every task.
-        """
+        """Returns one row per run: the fitted parameters, or why there are none."""
         rows = []
         for run in runs.itertuples(index=False):
             if run.status == SolverStatus.ERROR.value:
@@ -280,15 +251,11 @@ class AnytimeCurveTask:
             )
 
     def stratification_labels(self, targets: pd.DataFrame) -> np.ndarray:
-        """No strata: a plain random split.
-
-        A regression target has no minority class whose share could drift between the
-        splits, and the synthetic instances are independent of one another.
-        """
+        """Returns no strata, for a plain random split."""
         return np.zeros(len(targets), dtype=int)
 
     def search_space(self, trial: optuna.Trial, params: dict[str, Any]) -> dict[str, Any]:
-        """One trial's parameters. Rounds come from early stopping."""
+        """Returns one trial's parameters; early stopping decides the rounds."""
         return {
             **FIXED_PARAMETERS,
             "seed": int(params["seed"]),
@@ -308,7 +275,7 @@ class AnytimeCurveTask:
         params: dict[str, Any],
         output_dir: Path,
     ) -> CurveModel:
-        """Tune with a CV on standardized targets, then refit on everything given."""
+        """Tunes with a CV on standardized targets, then refits on everything given."""
         target_matrix = targets[list(PARAMETER_NAMES)].to_numpy(dtype=float)
         scaling = TargetScaling.from_training(target_matrix)
         matrix = xgb.DMatrix(features, label=scaling.standardize(target_matrix))
@@ -420,7 +387,7 @@ class AnytimeCurveTask:
         )
 
     def prediction_row(self, prediction: CurvePrediction, params: dict[str, Any]) -> dict[str, Any]:
-        """The predicted parameters, the curve read off at a few steps, and when it saturates."""
+        """Returns the predicted parameters, the curve at a few steps, and when it saturates."""
         summary = prediction.summary()
         parameters = [summary[predicted_column(name)] for name in PARAMETER_NAMES]
 

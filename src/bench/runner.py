@@ -1,12 +1,4 @@
-"""Runs pipeline stages for one experiment: resolves the run, fans out the shards, loops over
-the experiment's solvers and tasks. The `bench` command line (`bench.cli`) calls it.
-
-Every stage runs as its own process (`python -m bench.stages.<stage>`). Paths are relative to
-the working directory, which is the repository root (or /app in the image).
-
-`dataset` mints the run id and records it in results/.current_run, which later stages use
-unless a run id is given.
-"""
+"""Runs the pipeline stages of one experiment, each stage script in its own process."""
 
 from __future__ import annotations
 
@@ -27,14 +19,14 @@ PIPELINE = ("dataset", "features", "runtimes", "ml", "evaluate")
 
 
 def run_stage(script: str, *arguments: str) -> None:
-    """One stage script in its own process; exits if it fails."""
+    """Runs a stage script in its own process and exits if it fails."""
     completed = subprocess.run([sys.executable, "-m", f"bench.stages.{script}", *arguments])
     if completed.returncode != 0:
         sys.exit(f"ERROR: {script} failed with exit code {completed.returncode}")
 
 
 def run_sharded(script: str, arguments: list[str], num_shards: int, max_parallel: int) -> None:
-    """Every shard of a stage, `max_parallel` at a time. Shards do not coordinate."""
+    """Runs every shard of a stage, `max_parallel` at a time."""
 
     def shard(index: int) -> None:
         run_stage(script, *arguments, "--shard-id", str(index), "--num-shards", str(num_shards))
@@ -45,7 +37,7 @@ def run_sharded(script: str, arguments: list[str], num_shards: int, max_parallel
 
 
 class Experiment:
-    """The parts of a config the runner needs: which solvers and tasks, how many shards."""
+    """The solvers, tasks and sharding of an experiment config."""
 
     def __init__(self, path: Path, run_id: str | None, solver: str | None, task: str | None) -> None:
         self.path = path
@@ -81,7 +73,7 @@ def dataset(experiment: Experiment) -> None:
     try:
         run_stage("build_dataset", *experiment.common())
     except SystemExit:
-        # A config refused before anything was written leaves no empty run behind.
+        # remove the empty run dir of a refused config
         if not any(run_dir.iterdir()):
             run_dir.rmdir()
         raise
@@ -137,7 +129,7 @@ def predict(
 
 
 def list_runs() -> list[str]:
-    """Run ids under results/, newest first."""
+    """Returns the run ids under results/, newest first."""
     if not RESULTS_DIR.is_dir():
         return []
     pattern = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
@@ -145,7 +137,7 @@ def list_runs() -> list[str]:
 
 
 def use_current(run_id: str) -> None:
-    """Point the follow-up stages at an earlier run."""
+    """Points the follow-up stages at an earlier run."""
     if not (RESULTS_DIR / run_id).is_dir():
         sys.exit(f"ERROR: {RESULTS_DIR / run_id} does not exist")
     CURRENT_RUN.write_text(run_id + "\n")

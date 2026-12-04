@@ -1,8 +1,4 @@
-"""Figures for an anytime-curve model, drawn from the held-out test set.
-
-Generic over the parametric form, like `bench.evaluation.curve_metrics`: the task passes its
-curve function and parameter names in.
-"""
+"""Draws the held-out figures of an anytime-curve model."""
 
 from __future__ import annotations
 
@@ -26,10 +22,7 @@ def plot_parameter_scatter(
     predicted_parameters: np.ndarray,
     output_path: Path,
 ) -> None:
-    """Predicted against fitted value, one panel per curve parameter.
-
-    A panel whose fitted values barely spread says little either way.
-    """
+    """Plots predicted against fitted value, one panel per curve parameter."""
     figure, axes_row = plt.subplots(1, len(parameter_names), figsize=(5 * len(parameter_names), 5), squeeze=False)
 
     for index, (axes, name) in enumerate(zip(axes_row[0], parameter_names, strict=True)):
@@ -61,11 +54,7 @@ def plot_example_curves(
     observed_steps: np.ndarray,
     output_path: Path,
 ) -> None:
-    """The fitted and the predicted curve for a few test instances.
-
-    Chosen evenly across the instances sorted by curve error, so the figure shows a
-    good, a typical and a bad prediction rather than whichever came first.
-    """
+    """Plots the fitted and predicted curve for test instances spread evenly over the curve-error ranking."""
     errors = np.array(
         [
             float(np.mean(np.abs(instance_curve_gap(curve, true_row, predicted_row, step_count))))
@@ -84,7 +73,7 @@ def plot_example_curves(
     for axes in axes_grid.flat[example_count:]:
         axes.set_visible(False)
 
-    # Not strict: the grid may have more axes than chosen curves; the spare ones are hidden above.
+    # not strict: the grid may have more axes than chosen curves
     for axes, index in zip(axes_grid.flat, chosen, strict=False):
         steps = np.arange(1, int(observed_steps[index]) + 1, dtype=float)
         axes.plot(steps, curve(steps, *true_parameters[index]), label="fitted to trace")

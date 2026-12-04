@@ -1,17 +1,6 @@
-"""ProvideQ's own Qrisp QAOA solver, run as toolbox-server runs it.
+"""Runs ProvideQ's own Qrisp QAOA script from a toolbox-server checkout.
 
-A model predicts only the solver it was trained on, and ProvideQ's QrispQuboSolver is a
-different program from `qrisp_qaoa`. This plugin runs its script, `solvers/qrisp/qubo/qaoa.py`
-of a toolbox-server checkout (under `toolbox/` in multi-module checkouts), in the toolbox's
-venv with `--trace-file`. The script's SHA-256 and the checkout's commit identify the solver.
-
-    PROVIDEQ_TOOLBOX_SERVER_DIR   the toolbox-server checkout
-    PROVIDEQ_QRISP_PYTHON         its interpreter; default <module>/venv/solvers_qrisp_qubo/bin/python
-
-The script needs n = k² with k <= size_gate (it starts from a superposition of k-city
-permutations) and reads only the LP's quadratic bracket, so `refusal()` rejects other
-instances. It takes no seed, and its COBYLA can restart mid-trace; the quality is the best
-so far either way.
+PROVIDEQ_TOOLBOX_SERVER_DIR names the checkout, PROVIDEQ_QRISP_PYTHON optionally its interpreter.
 """
 
 from __future__ import annotations
@@ -35,10 +24,10 @@ from bench.plugins.solvers.qubo_trace import (
 
 TOOLBOX_SERVER_DIR_VARIABLE = "PROVIDEQ_TOOLBOX_SERVER_DIR"
 QRISP_PYTHON_VARIABLE = "PROVIDEQ_QRISP_PYTHON"
-# Relative to the server module, as its application.properties and install script name them.
+# Relative to the server module.
 SCRIPT_RELATIVE_PATH = Path("solvers/qrisp/qubo/qaoa.py")
 DEFAULT_VENV_PYTHON = Path("venv/solvers_qrisp_qubo/bin/python")
-# The server module of a multi-module checkout; older checkouts are the module themselves.
+# Server module of a multi-module checkout; older checkouts are the module themselves.
 SERVER_MODULE_DIR = Path("toolbox")
 
 
@@ -48,7 +37,7 @@ def toolbox_server_dir() -> Path | None:
 
 
 def server_module_dir(checkout: Path) -> Path:
-    """Where the solvers and their venvs live: `toolbox/` if the checkout has one."""
+    """Returns the directory holding the solvers and their venvs."""
     module = checkout / SERVER_MODULE_DIR
     return module if module.is_dir() else checkout
 
@@ -58,7 +47,7 @@ def provideq_script(checkout: Path) -> Path:
 
 
 def lp_text_of(instance_path: Path) -> str:
-    """The instance as the LP text ProvideQ's script reads; `.npy` matrices are written out."""
+    """Returns the instance as LP text, converting `.npy` matrices."""
     if instance_path.suffix.lower() == ".lp":
         return instance_path.read_text()
     return write_qubo_lp(load_qubo_matrix(instance_path))
@@ -120,7 +109,7 @@ class ProvideqQrispQuboRunner:
         log_path: Path,
         trace_path: Path,
     ) -> SolverRun:
-        """Never raises: a failed solve is an ERROR row. `threads` is not enforced."""
+        """Solves one instance, returning an ERROR run instead of raising."""
         recorder = RunRecorder(self.name, instance_path, time_budget_sec, log_path)
         recorder.note(f"instance={instance_path.name} size_gate={self.size_gate} time_budget_sec={time_budget_sec:g}")
         checkout = toolbox_server_dir()
@@ -153,7 +142,7 @@ class ProvideqQrispQuboRunner:
         return finish_qubo_run(recorder, status, raw_trace_path, trace_path, parsed.matrix)
 
     def refusal(self, instance_path: Path) -> str | None:
-        """Why ProvideQ's script cannot run this instance, or None. Raises ValueError if unreadable."""
+        """Returns why ProvideQ's script cannot run this instance, or None; raises ValueError if unreadable."""
         return self._refusal(parse_qubo_lp(lp_text_of(instance_path)))
 
     def _refusal(self, parsed: LpQubo) -> str | None:
@@ -184,7 +173,7 @@ class ProvideqQrispQuboRunner:
         time_budget_sec: float,
         note: Callable[[str], None],
     ) -> SolverStatus:
-        """Run ProvideQ's script under the budget, as its ProcessRunner would; say how it ended."""
+        """Runs ProvideQ's script under the budget and returns how it ended."""
         command = [
             str(qrisp_python(checkout)),
             str(provideq_script(checkout)),
@@ -206,7 +195,7 @@ class ProvideqQrispQuboRunner:
                     check=False,
                 )
             except subprocess.TimeoutExpired:
-                # subprocess.run kills the child; the trace rows it flushed are kept.
+                # the child is killed; its flushed trace rows are kept
                 note(f"terminated at the {time_budget_sec:g}s time budget")
                 return SolverStatus.TIME_LIMIT
             except OSError as error:

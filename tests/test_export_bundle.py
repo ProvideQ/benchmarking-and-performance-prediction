@@ -1,4 +1,4 @@
-"""export-bundle: a trained model becomes a versioned, checksummed bundle bound to a ProvideQ solver."""
+"""Tests for the export-bundle stage."""
 
 from __future__ import annotations
 

@@ -1,9 +1,7 @@
-"""Raw extractor output to model columns, the same way for training and prediction: a model
-given other columns than it was fitted on does not fail, it predicts nonsense.
+"""Encodes raw extractor output into model columns, the same way for training and prediction.
 
-`build_model_matrix` encodes, then drops columns that are constant or never computed across
-the training instances. Prediction (`predict`, the service) calls `align_to_model`, which
-reindexes one encoded row onto the model's `feature_names`, inheriting that choice.
+`build_model_matrix` prunes constant and uncomputed columns; `align_to_model` reindexes a row onto the model's
+`feature_names`.
 """
 
 from __future__ import annotations
@@ -15,11 +13,10 @@ import pandas as pd
 
 from bench.core.features import ExtractorSpec
 
-# XGBoost holds features as float32 and refuses anything beyond it ("Input data contains `inf`
-# or a value too large"), e.g. a 1e100 sentinel or arithmetic on one.
+# XGBoost holds features as float32
 FLOAT32_MAX = float(np.finfo(np.float32).max)
 
-# Never features: identifiers, run bookkeeping, the label.
+# identifiers, run bookkeeping, labels
 NON_FEATURE_COLUMNS = frozenset(
     {
         "instance",
@@ -36,36 +33,32 @@ NON_FEATURE_COLUMNS = frozenset(
 
 
 def one_hot_prefix(column: str) -> str:
-    """How a one-hot column is named (`probtype` gives `probtype_1`); encoder and reindex share it."""
+    """Returns the one-hot column prefix (`probtype` gives `probtype_1`)."""
     return f"{column}_"
 
 
 def is_feature_column(name: str, target_columns: frozenset[str] | set[str]) -> bool:
-    """Whether a model-matrix column is a feature; the task's targets are excluded by name."""
+    """Returns whether a model-matrix column is a feature."""
     return name not in NON_FEATURE_COLUMNS and name not in target_columns
 
 
 def encode_raw_features(raw: pd.DataFrame, spec: ExtractorSpec) -> pd.DataFrame:
-    """Sentinel to NaN, then one-hot the categoricals. Does not prune.
-
-    The sentinel must be NaN before anything measures how much a column varies: otherwise an
-    all-sentinel column looks constant and a part-sentinel one more varied than it is.
-    """
+    """Maps the sentinel and unrepresentable values to NaN, then one-hot encodes the categoricals."""
     encoded = raw.copy()
 
     numeric_columns = [name for name in encoded.columns if name != "instance"]
     for name in numeric_columns:
         encoded[name] = pd.to_numeric(encoded[name], errors="coerce")
 
-    # The sentinel marks the absence of a number, not a small one.
+    # sentinel to NaN
     if spec.missing_sentinel is not None:
         encoded[numeric_columns] = encoded[numeric_columns].replace(spec.missing_sentinel, np.nan)
 
-    # Unrepresentable values are missing too, for the same reason: 1e100 makes a column look varied.
+    # values beyond float32 to NaN
     numeric = encoded[numeric_columns]
     encoded[numeric_columns] = numeric.where(np.isfinite(numeric) & (numeric.abs() <= FLOAT32_MAX), np.nan)
 
-    # A category is not a magnitude: as an integer, trees would split on a made-up order.
+    # one-hot the categoricals
     for column in sorted(spec.categorical_columns):
         if column not in encoded.columns:
             continue
@@ -77,8 +70,7 @@ def encode_raw_features(raw: pd.DataFrame, spec: ExtractorSpec) -> pd.DataFrame:
 
 
 def count_unrepresentable(raw: pd.DataFrame) -> dict[str, int]:
-    """Per column, how many values `encode_raw_features` will treat as missing because float32
-    cannot hold them. Reported, so it is visible how much of a column was never a measurement."""
+    """Returns per column how many values `encode_raw_features` drops because float32 cannot hold them."""
     counts: dict[str, int] = {}
     for name in raw.columns:
         if name == "instance":
@@ -93,7 +85,7 @@ def count_unrepresentable(raw: pd.DataFrame) -> dict[str, int]:
 
 @dataclass(frozen=True)
 class AlignedFeatures:
-    """One instance's row in the model's columns, with what went wrong getting there."""
+    """One instance's row in the model's columns, with alignment problems."""
 
     frame: pd.DataFrame
     extractor_name: str
@@ -128,14 +120,12 @@ class AlignedFeatures:
 
 
 def align_to_model(raw_row: dict[str, str], spec: ExtractorSpec, feature_names: list[str]) -> AlignedFeatures:
-    """One raw row to the frame the model was fitted on; `feature_names` is the model's column order."""
+    """Aligns one raw row to the model's columns `feature_names`."""
     candidate = {name: value for name, value in raw_row.items() if name not in NON_FEATURE_COLUMNS}
 
     encoded = encode_raw_features(pd.DataFrame([candidate]), spec)
 
-    # One row yields only its own level's dummy. The model's other levels are zeros, not missing,
-    # and must not be reported as columns the extractor failed to produce.
-
+    # the model's other levels are zeros, not missing
     unseen: dict[str, str] = {}
     categorical_columns: set[str] = set()
     for column in sorted(spec.categorical_columns):
@@ -156,8 +146,7 @@ def align_to_model(raw_row: dict[str, str], spec: ExtractorSpec, feature_names: 
 
     frame = encoded.reindex(columns=feature_names)
 
-    # Two findings: a feature the extractor could not compute, and one it does not emit at all.
-    # Dummies are derived, so they are neither.
+    # dummies are neither uncomputed nor unknown
     uncomputed = [
         name
         for name in feature_names

@@ -1,14 +1,4 @@
-"""One request: describe the instance once per extractor, then ask every requested model.
-
-Feature extraction is the expensive part (up to tens of seconds for the graph encoder),
-and every model whose bundle shares an extractor fingerprint would compute the same row.
-So rows are computed once per (instance, extractor) and kept in a small LRU cache, which
-also serves the same sub-problem appearing twice in a ProvideQ tree.
-
-The service shares a small machine with the solvers it predicts. Extractions run on a
-bounded pool, and a request that cannot get all its features within the timeout is
-answered FAILED rather than held open.
-"""
+"""Answers a prediction request: extracts features once per extractor, then asks every requested model."""
 
 from __future__ import annotations
 
@@ -34,7 +24,7 @@ from bench.serving.responses import RESPONSE_BUILDERS
 
 logger = logging.getLogger("bench.serving.predictions")
 
-# The file suffix an extractor sees for each input format a bundle may declare.
+# file suffix per input format
 INPUT_FORMAT_SUFFIXES = {"lp": ".lp", "npy": ".npy", "json": ".json"}
 
 
@@ -46,7 +36,7 @@ class PredictionStatus(str, Enum):
 
 
 def solver_refusal(bundle: LoadedBundle, instance_path: Path) -> str | None:
-    """Why the bound solver cannot run this instance, if it says so. Unreadable input is left to extraction."""
+    """Returns the solver's reason for refusing the instance, or None."""
     refusal = getattr(bundle.solver, "refusal", None)
     if refusal is None:
         return None
@@ -57,7 +47,7 @@ def solver_refusal(bundle: LoadedBundle, instance_path: Path) -> str | None:
 
 
 def all_finite(value: Any) -> bool:
-    """JSON cannot carry NaN or infinity, so a response holding one must not be sent."""
+    """Returns whether every float in a nested value is finite."""
     if isinstance(value, float):
         return math.isfinite(value)
     if isinstance(value, dict):
@@ -68,7 +58,7 @@ def all_finite(value: Any) -> bool:
 
 
 class FeatureCache:
-    """A bounded LRU of extracted rows, keyed by instance hash and extractor fingerprint."""
+    """An LRU cache of extracted rows, keyed by instance hash and extractor fingerprint."""
 
     def __init__(self, capacity: int) -> None:
         self.capacity = capacity
@@ -141,7 +131,7 @@ class PredictionService:
         instance_path: Path,
     ) -> tuple[list[dict[str, Any]], float]:
         results = []
-        # Group by extractor so each distinct description is computed once.
+        # group by extractor
         groups: dict[str, list[LoadedBundle]] = {}
         for solver_id in requested:
             bundle = available.get(solver_id)
@@ -161,7 +151,7 @@ class PredictionService:
             else:
                 groups.setdefault(bundle.extractor_fingerprint, []).append(bundle)
 
-        # One deadline for the whole request: the caller times out the request, not each group.
+        # one deadline for the whole request
         deadline = time.monotonic() + self.extraction_timeout_sec
         feature_ms = 0.0
         for fingerprint, bundles in groups.items():
@@ -185,7 +175,7 @@ class PredictionService:
     def _raw_row(
         self, instance_hash: str, fingerprint: str, bundle: LoadedBundle, instance_path: Path, deadline: float
     ):
-        """The extractor's raw row for this instance, from the cache or computed before the deadline."""
+        """Returns the raw feature row, from the cache or extracted before the deadline."""
         key = (instance_hash, fingerprint)
         cached = self.cache.get(key)
         if cached is not None:
@@ -203,9 +193,9 @@ class PredictionService:
             aligned = align_to_model(raw_row, spec_of(bundle.extractor), bundle.manifest["feature_names"])
             prediction = bundle.model.predict(aligned.frame)
             body = RESPONSE_BUILDERS[bundle.manifest["task"]](bundle, prediction)
-        except Exception:  # a broken model must not take the other solvers down
+        except Exception:  # a broken model must not fail the other solvers
             logger.exception("prediction failed for %s", bundle.solver_id)
-            # The exception is in the log; its text may name internal paths, so the caller gets none.
+            # no exception text in the response: it may name internal paths
             return self._status(bundle.solver_id, PredictionStatus.FAILED, "prediction failed", bundle)
         if not all_finite(body):
             message = "the model predicted non-finite values"

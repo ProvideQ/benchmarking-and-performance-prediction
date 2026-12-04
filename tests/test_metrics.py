@@ -1,4 +1,4 @@
-"""Metrics on rows where they are undefined say so with NaN, rather than failing the stage."""
+"""Tests for the evaluation metrics."""
 
 from __future__ import annotations
 

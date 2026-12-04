@@ -1,8 +1,6 @@
-"""The ProvideQ Qrisp solver plugin: what it refuses, and -- where a toolbox-server
-checkout with its Qrisp venv is available -- a real run of ProvideQ's script.
+"""Tests for the ProvideQ Qrisp solver plugin.
 
-The real run is skipped unless PROVIDEQ_TOOLBOX_SERVER_DIR points at a checkout whose
-solvers/qrisp/qubo/qaoa.py (under toolbox/ in multi-module checkouts) accepts --trace-file.
+The real run needs PROVIDEQ_TOOLBOX_SERVER_DIR pointing at a toolbox-server checkout with its Qrisp venv.
 """
 
 from __future__ import annotations
@@ -38,7 +36,6 @@ def solve(tmp_path: Path, instance_path: Path, runner=None):
 
 @pytest.fixture
 def toolbox_checkout(monkeypatch, tmp_path):
-    """A fake checkout, enough to get past the environment checks."""
     monkeypatch.setenv(TOOLBOX_SERVER_DIR_VARIABLE, str(tmp_path / "toolbox-server"))
 
 
@@ -127,5 +124,4 @@ def test_a_real_run_of_the_provideq_script_yields_a_quality_trace(tmp_path):
     quality = trace["quality"].to_numpy(dtype=float)
     assert np.all((quality >= -1e-9) & (quality <= 1 + 1e-9))
     assert np.all(np.diff(quality) >= -1e-12), "quality is the best so far"
-    # The script's energies are the matrix's: the best it sampled cannot beat the optimum.
     assert run.metrics["best_energy"] >= run.metrics["optimum_energy"] - 1e-9

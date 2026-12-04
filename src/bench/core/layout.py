@@ -1,8 +1,4 @@
-"""Every path under `results/<RUN_ID>/`, in one place: stages take `--run-dir` and get the rest here.
-
-Paths are keyed by plugin (`features/<extractor>/`, `runs/<solver>/`, `models/<task>/<solver>/`),
-so one run can cover several solvers and tasks.
-"""
+"""Every path under `results/<RUN_ID>/`; stages take `--run-dir` and get the rest here."""
 
 from __future__ import annotations
 
@@ -26,7 +22,7 @@ class RunLayout:
 
     @property
     def config(self) -> Path:
-        """The resolved experiment config, copied verbatim into the run."""
+        """The resolved experiment config, copied into the run."""
         return self.run_dir / "config.toml"
 
     @property
@@ -70,16 +66,13 @@ class RunLayout:
         return ModelLayout(self.run_dir / "models" / task / solver)
 
     def relative_to_run(self, path: Path) -> str:
-        """A path inside the run, recorded relative to it."""
+        """Returns a path inside the run relative to the run directory."""
         return str(path.resolve().relative_to(self.run_dir.resolve()))
 
 
 @dataclass(frozen=True)
 class ModelLayout:
-    """One trained model's directory, `models/<task>/<solver>/` inside a run.
-
-    `predict` and `export-bundle` are handed this directory alone, so it also knows its run.
-    """
+    """One trained model's directory, `models/<task>/<solver>/` inside a run."""
 
     model_dir: Path
 

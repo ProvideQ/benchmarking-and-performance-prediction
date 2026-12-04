@@ -29,12 +29,7 @@ def tune_and_refit(
     params: dict[str, Any],
     output_dir: Path,
 ) -> xgb.Booster:
-    """Search by an `xgb.cv` over `folds`, then refit on all of `matrix`.
-
-    The refit's round count comes from the best trial's CV, so the hyperparameters and the
-    rounds come from one criterion. `params` needs seed, max_boost_rounds,
-    early_stopping_rounds and optuna_trials. Writes optuna/trials.csv and best_params.json.
-    """
+    """Tunes with Optuna over `xgb.cv` on `folds`, then refits on all of `matrix`."""
     seed = int(params["seed"])
     max_boost_rounds = int(params["max_boost_rounds"])
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -56,7 +51,7 @@ def tune_and_refit(
         trial.set_user_attr("best_iteration", int(scores.idxmin()))
         return best_score
 
-    # No pruner: a pruner needs intermediate values, and the objective reports one at the end.
+    # no pruner: the objective reports only a final value
     study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=seed))
     study.optimize(
         objective,
@@ -83,8 +78,7 @@ def tune_and_refit(
             max_boost_rounds,
         )
 
-    # Each CV model saw (k-1)/k of the data and the refit sees all of it, so it takes
-    # proportionally more rounds to overfit.
+    # scale CV rounds by k/(k-1): the refit sees all the data
     rounds = max(1, round((cv_best_iteration + 1) * len(folds) / (len(folds) - 1)))
     booster = xgb.train(params=best_parameters, dtrain=matrix, num_boost_round=rounds, verbose_eval=False)
     logger.info("refit on all %d training instances for %d rounds", matrix.num_row(), rounds)

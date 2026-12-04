@@ -1,4 +1,4 @@
-"""What every pipeline stage starts from: its arguments, the experiment, and the run's layout."""
+"""The common start of every pipeline stage: its arguments, the experiment and the run layout."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class Stage:
     layout: RunLayout
 
     def recorded_time_budget(self) -> float:
-        """The solver's budget, as the run that measured it enforced it."""
+        """Returns the solver's time budget as recorded by the run that enforced it."""
         solver = self.arguments.solver
         return require_agreement(
             self.layout.manifest,
@@ -44,7 +44,7 @@ class Stage:
 
 
 def start_stage(parser: argparse.ArgumentParser) -> Stage:
-    """Parse the arguments and load the experiment; a --solver or --task it does not declare is an error."""
+    """Parses the arguments and loads the experiment, rejecting an undeclared --solver or --task."""
     arguments = parser.parse_args()
     config = load_experiment(arguments.config)
     for kind, declared in (("solver", config.solvers), ("task", config.tasks)):
@@ -55,5 +55,5 @@ def start_stage(parser: argparse.ArgumentParser) -> Stage:
 
 
 def plugin_record(plugin: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """How a manifest records the plugin behind a stage's output."""
+    """Returns the manifest record of the plugin behind a stage's output."""
     return {"name": plugin.name, "params": params, "version": plugin.describe_version()}

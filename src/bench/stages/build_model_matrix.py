@@ -1,7 +1,4 @@
-"""Join the features to the task's targets: which instances and columns the model is trained on.
-
-Everything left out is named, with the reason, in exclusions.csv.
-"""
+"""Joins the features to the task's targets; excluded instances and columns go to exclusions.csv."""
 
 from __future__ import annotations
 
@@ -14,7 +11,7 @@ from bench.core.solvers import SolverStatus
 from bench.core.stage import stage_parser, start_stage
 from bench.features.encoding import count_unrepresentable, encode_raw_features, is_feature_column
 
-# Every kind of exclusion: why it happens, and how the printed summary names a count of it.
+# kind -> (reason, summary label)
 EXCLUSION_KINDS: dict[str, tuple[str, str]] = {
     "dropped_error_row": (
         "the solver run errored, so it describes the harness, not the instance",
@@ -39,8 +36,7 @@ def build_model_matrix(
     target_columns: list[str],
     spec: ExtractorSpec,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
-    """The model matrix (instances with features, a usable run and a target), what was
-    excluded and why, and warnings."""
+    """Returns the model matrix, the exclusions table and warnings."""
     exclusions: list[tuple[str, str]] = []
     warnings: list[str] = []
 
@@ -51,8 +47,7 @@ def build_model_matrix(
     exclusions += [("features_without_run", name) for name in sorted(featured - set(runs[INSTANCE_COLUMN]))]
     exclusions += [("runs_without_features", name) for name in sorted(observed - featured)]
 
-    # Only the target columns are joined: anything else the task returned is a diagnostic,
-    # and a diagnostic joined here would be trained on as a feature.
+    # only target columns: a joined diagnostic column would become a feature
     observed_targets = targets[targets[INSTANCE_COLUMN].isin(observed)]
     target_missing = observed_targets[target_columns].isna().any(axis=1)
     no_target = set(observed_targets.loc[target_missing, INSTANCE_COLUMN]) | (observed - set(targets[INSTANCE_COLUMN]))
@@ -75,7 +70,7 @@ def build_model_matrix(
 
     feature_names = [column for column in combined.columns if is_feature_column(column, frozenset(target_columns))]
     varying = [name for name in feature_names if combined[name].nunique(dropna=True) > 1]
-    # Both are dropped, but they are different findings: entirely missing means never computed.
+    # all-missing and constant columns are reported separately
     dropped = set(feature_names) - set(varying)
     all_missing = sorted(name for name in dropped if combined[name].isna().all())
     exclusions += [("dropped_column_all_missing", name) for name in all_missing]
@@ -112,7 +107,6 @@ def main() -> None:
     features = pd.read_csv(layout.features(config.extractor.name))
     runs = pd.read_csv(layout.runs(arguments.solver))
     targets = task.build_targets(runs, arguments.run_dir, config.task_params[arguments.task])
-    # In full, diagnostics included.
     model.targets.parent.mkdir(parents=True, exist_ok=True)
     targets.to_csv(model.targets, index=False)
 

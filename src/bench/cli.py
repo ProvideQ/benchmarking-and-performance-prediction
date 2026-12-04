@@ -1,13 +1,4 @@
-"""The `bench` command line: one subcommand per workload.
-
-    bench all --experiment experiments/toy.toml        # every stage, a new run
-    bench train --experiment ... [--run-id ID] [--solver S] [--task T]
-    bench predict --instance foo.lp [--model results/<RUN_ID>/models/<task>/<solver>]
-    bench export-bundle --model ... --bundle-id qrisp-qubo-curve --version 1.0.0
-
-Run it from the repository root (or /app in the image): experiments, data and results are
-found relative to the working directory. `bench <command> --help` lists a command's options.
-"""
+"""The `bench` command line, one subcommand per pipeline stage. Run it from the repository root."""
 
 from __future__ import annotations
 

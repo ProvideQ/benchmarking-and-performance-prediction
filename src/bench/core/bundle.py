@@ -1,4 +1,7 @@
-"""The model bundle format: written by `export-bundle`, read by the prediction service."""
+"""The model bundle format.
+
+Written by `export-bundle` and read by the prediction service.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ def write_checksums(bundle_dir: Path) -> None:
 
 
 def verify_checksums(bundle_dir: Path) -> None:
-    """Raise ValueError unless every file is listed and matches, and nothing else is there."""
+    """Raises unless the checksums list exactly the bundle's files and all match."""
     listing = bundle_dir / CHECKSUMS_FILE
     if not listing.is_file():
         raise ValueError(f"no {CHECKSUMS_FILE}")
@@ -46,11 +49,7 @@ def verify_checksums(bundle_dir: Path) -> None:
 
 
 def copy_extractor_assets(extractor, bundle_dir: Path) -> dict[str, str]:
-    """Copy the files the extractor's features depend on; return parameter -> path in the bundle.
-
-    An extractor may define `assets() -> {parameter: path}`: with different weights, a service
-    would compute different features under the same column names.
-    """
+    """Copies the extractor's asset files into the bundle and returns parameter -> bundle path."""
     assets = getattr(extractor, "assets", dict)()
     copied = {}
     for parameter, source in assets.items():
@@ -62,7 +61,7 @@ def copy_extractor_assets(extractor, bundle_dir: Path) -> dict[str, str]:
 
 
 def asset_overrides(bundle_assets: dict[str, str], bundle_dir: Path) -> dict[str, str]:
-    """Extractor parameters pointing at the bundle's own copies. Raises ValueError if one is missing."""
+    """Returns extractor parameters pointing at the bundle's asset copies."""
     overrides = {}
     for parameter, relative in bundle_assets.items():
         path = bundle_dir / relative

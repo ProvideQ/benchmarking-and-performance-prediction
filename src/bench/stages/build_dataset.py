@@ -1,4 +1,4 @@
-"""Record which instances this experiment is about: the work list every later stage reads."""
+"""Writes the instance list every later stage reads."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ from bench.core.stage import plugin_record, stage_parser, start_stage
 
 
 def config_source(path: Path) -> str:
-    """The config's path relative to the working directory, or only its name: run records, and the
-    training archives published with bundles, must not carry where this host keeps its files."""
+    """Returns the config's path relative to the working directory, or only its name; never absolute."""
     try:
         return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
     except ValueError:

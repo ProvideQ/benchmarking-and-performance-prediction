@@ -1,4 +1,4 @@
-"""MLflow tracking: the train stage logs a run with its Optuna trials, evaluate adds the figures."""
+"""Tests for MLflow tracking."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ TASK = "anytime_curve"
 
 
 def test_training_and_figures_are_tracked(toy_curve_run, tmp_path):
-    # A copy, so retraining leaves the session's run as it was.
+    # copy, so the session's run stays untouched
     run_dir = shutil.copytree(toy_curve_run, tmp_path / toy_curve_run.name)
     store = f"sqlite:///{(tmp_path / 'mlruns' / 'mlflow.db').as_posix()}"
     environment = {**os.environ, "BENCH_TRACKING": "on", "MLFLOW_TRACKING_URI": store}

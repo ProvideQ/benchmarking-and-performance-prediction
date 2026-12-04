@@ -1,4 +1,4 @@
-"""Print the held-out metrics `train` wrote and draw the figures, without refitting."""
+"""Prints the held-out metrics `train` wrote and draws the figures."""
 
 from __future__ import annotations
 

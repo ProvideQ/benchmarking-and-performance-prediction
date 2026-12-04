@@ -1,4 +1,4 @@
-"""The one encoder both `build_model_matrix` and `predict` call."""
+"""Tests for the raw feature encoder."""
 
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ SPEC = ExtractorSpec(name="test", missing_sentinel=-512.0, categorical_columns=f
 
 @pytest.mark.parametrize("value", [1e100, -1e100, np.inf, -np.inf, 1e39])
 def test_a_value_the_model_cannot_represent_becomes_missing(value):
-    """XGBoost holds float32, and feature calculators write 1e100 for a quantity that
-    does not exist. Either way it is not a measurement."""
+    """XGBoost holds float32, and feature calculators write 1e100 for a missing quantity."""
     raw = pd.DataFrame({"instance": ["a", "b"], "lp_objval": [value, 3.5]})
 
     encoded = encode_raw_features(raw, SPEC)

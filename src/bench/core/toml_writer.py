@@ -1,8 +1,4 @@
-"""Write a resolved config back out as TOML.
-
-`tomllib` only reads. Handles what the config schema uses: strings, numbers, bools, tables
-and arrays of tables.
-"""
+"""Writes a resolved config back out as TOML."""
 
 from __future__ import annotations
 
@@ -19,7 +15,7 @@ def _format_scalar(value: Any) -> str:
     if isinstance(value, (int, float)):
         return repr(value)
     if isinstance(value, str):
-        # A JSON string is a valid TOML basic string, control characters escaped, except DEL.
+        # a JSON string is a valid TOML basic string, except for DEL
         return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
     if isinstance(value, list):
         return "[" + ", ".join(_format_scalar(item) for item in value) + "]"
@@ -39,10 +35,7 @@ def _is_table_array(value: Any) -> bool:
 
 
 def dump_toml(document: dict[str, Any]) -> str:
-    """Serialize a resolved config document.
-
-    Top-level scalars come first, then tables, then arrays of tables.
-    """
+    """Serializes a resolved config: top-level scalars, then tables, then arrays of tables."""
     lines: list[str] = []
 
     top_level = _format_table(document)
@@ -67,8 +60,7 @@ def _format_key(key: str) -> str:
 
 
 def _write_table(lines: list[str], path: list[str], table: dict[str, Any]) -> None:
-    """A table, then each of its sub-tables as [parent.child]. Dropping one would lose a
-    parameter from the resolved config without a word."""
+    """Writes a table, then each of its sub-tables as [parent.child]."""
     lines.append("[" + ".".join(_format_key(part) for part in path) + "]")
     lines.extend(_format_table(table))
     lines.append("")

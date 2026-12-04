@@ -1,4 +1,7 @@
-"""What is being predicted: a task turns solver runs into targets, fits a model and reports on it."""
+"""The prediction task protocol.
+
+A task turns solver runs into targets, fits a model and reports on it.
+"""
 
 from __future__ import annotations
 
@@ -13,11 +16,10 @@ from bench.core.solvers import Observation
 if TYPE_CHECKING:
     import optuna
 
-# The targets of a task over traces carry how many steps each trace observed: the curve's
-# trained range, which bundle export records.
+# steps each trace observed: the curve's trained range, recorded by bundle export
 OBSERVED_STEPS_COLUMN = "observed_steps"
 
-# What `train` and the tuning read from every [[tasks]] table; each is required.
+# required keys of every [[tasks]] table
 TRAINING_PARAMETERS = frozenset(
     {
         "seed",
@@ -33,18 +35,14 @@ TRAINING_PARAMETERS = frozenset(
 
 @runtime_checkable
 class Prediction(Protocol):
-    """What a model says about the rows it was given."""
+    """A model's output for the rows it was given."""
 
     def columns(self, params: dict[str, Any]) -> dict[str, Any]:
-        """The prediction as named arrays, for `predictions.csv`; a scalar goes to every row.
-
-        Takes the task's parameters because some outputs depend on them (e.g. `runtime_aft`'s
-        interval width), not only on the booster.
-        """
+        """Returns the prediction as named arrays for `predictions.csv`; a scalar applies to every row."""
         ...
 
     def summary(self) -> dict[str, Any]:
-        """One instance's prediction as flat scalars. Raises if given more."""
+        """Returns one instance's prediction as flat scalars; raises for more than one."""
         ...
 
 
@@ -53,12 +51,12 @@ class FittedModel(Protocol):
     """A trained model."""
 
     def save(self, directory: Path) -> list[str]:
-        """Write the files needed to reload this; return their names, which model.json records."""
+        """Writes the files needed to reload this model and returns their names for model.json."""
         ...
 
     @classmethod
     def load(cls, directory: Path) -> FittedModel:
-        """Rebuild from what `save` wrote, without the pipeline that trained it."""
+        """Rebuilds the model from what `save` wrote, without the training pipeline."""
         ...
 
     def predict(self, features: pd.DataFrame) -> Prediction: ...
@@ -66,40 +64,30 @@ class FittedModel(Protocol):
 
 @runtime_checkable
 class PredictionTask(Protocol):
-    """One thing that can be predicted from an instance's features."""
+    """A quantity predicted from an instance's features."""
 
     # Must equal the name it is registered under.
     name: str
-    # What a solver must produce for this task to learn from. Checked against the
-    # solvers' `produces` when the config loads.
+    # observation a solver must produce for this task; checked at config load
     requires: Observation
-    # The keys its [[tasks]] table may set beyond `TRAINING_PARAMETERS`. Anything else is
-    # refused when the config loads, so a misspelt key cannot silently fall back to a default.
+    # [[tasks]] keys beyond `TRAINING_PARAMETERS`; any other key is refused at config load
     required_parameters: frozenset[str]
     optional_parameters: frozenset[str]
 
     def build_targets(self, runs: pd.DataFrame, run_dir: Path, params: dict[str, Any]) -> pd.DataFrame:
-        """Turn solver runs into the columns to fit, plus `instance`.
-
-        Takes `run_dir` so a task can open traces. May add diagnostic columns beyond
-        `target_columns()`, such as how well a curve fitted.
-        """
+        """Turns solver runs into the target columns plus `instance`, and optionally diagnostic columns."""
         ...
 
     def target_columns(self) -> list[str]:
-        """The columns `build_targets` adds. Everything else is a feature."""
+        """Returns the target columns; every other column is a feature."""
         ...
 
     def stratification_labels(self, targets: pd.DataFrame) -> np.ndarray:
-        """The class of each instance, to stratify the hold-out and the tuning folds on.
-
-        Not `xgb.cv(stratified=True)`: that stratifies on the label, and e.g. an AFT label is
-        an interval, not a class.
-        """
+        """Returns each instance's class for stratifying the hold-out split and the tuning folds."""
         ...
 
     def search_space(self, trial: optuna.Trial, params: dict[str, Any]) -> dict[str, Any]:
-        """One Optuna trial's hyperparameters."""
+        """Returns one Optuna trial's hyperparameters."""
         ...
 
     def fit(
@@ -109,19 +97,19 @@ class PredictionTask(Protocol):
         params: dict[str, Any],
         output_dir: Path,
     ) -> FittedModel:
-        """Fit on these instances, and write search to `output_dir`."""
+        """Fits on these instances and writes the search to `output_dir`."""
         ...
 
     def load_model(self, directory: Path) -> FittedModel:
-        """Reload what `FittedModel.save` wrote."""
+        """Reloads what `FittedModel.save` wrote."""
         ...
 
     def prediction_row(self, prediction: Prediction, params: dict[str, Any]) -> dict[str, Any]:
-        """One instance's prediction as a flat row."""
+        """Returns one instance's prediction as a flat row."""
         ...
 
     def render_prediction(self, row: dict[str, Any]) -> list[str]:
-        """The lines `predict` prints."""
+        """Returns the lines `predict` prints."""
         ...
 
     def evaluate(
@@ -131,26 +119,21 @@ class PredictionTask(Protocol):
         targets: pd.DataFrame,
         params: dict[str, Any],
     ) -> dict[str, float]:
-        """Score a model on these rows.
-
-        Must depend only on the rows given: the bootstrap resamples them and
-        calls this again.
-        """
+        """Scores a model using only these rows, since the bootstrap calls it on resamples."""
         ...
 
-    # Reporting: `evaluate` reads the CSVs `train` wrote, never the model, so figures can be
-    # redrawn without refitting.
+    # reporting: the `evaluate` stage reads the CSVs `train` wrote, never the model
 
     def reported_metrics(self) -> list[tuple[str, str]]:
-        """(metric name, label) pairs, in the order to show them."""
+        """Returns (metric name, label) pairs in display order."""
         ...
 
     def overfitting_check(self) -> list[str]:
-        """The metrics worth showing train against test."""
+        """Returns the metrics to show train against test."""
         ...
 
     def commentary(self, test_metrics: dict[str, float]) -> list[str]:
-        """Findings worth flagging to the reader. Usually empty."""
+        """Returns findings to flag to the reader, usually none."""
         ...
 
     def plots(
@@ -161,5 +144,5 @@ class PredictionTask(Protocol):
         params: dict[str, Any],
         output_dir: Path,
     ) -> None:
-        """Draw this task's figures from the held-out predictions."""
+        """Draws this task's figures from the held-out predictions."""
         ...

@@ -1,17 +1,7 @@
-"""A QUBO described by a frozen graph encoder rather than by its coefficient statistics.
+"""QUBO features from a frozen graph encoder, plus scale hints and Volpe's nine.
 
-Two QUBOs with the same coefficient histogram but different coupling graphs look the same
-to `qubo_volpe`. This extractor runs the encoder (pretrained offline by
-`tools/qubo-gnn-pretrain/pretrain.py`) over the instance and pools the node embeddings.
-The weights define the columns, so `describe_version()` records their hash; two runs'
-`gnn_*` columns are comparable only when it agrees.
-
-* `gnn_{mean,max,std}_NN`: the pooled embedding, invariant to variable order and scale.
-* `log_num_variables`, `log_max_abs_coefficient`: what normalizing and pooling remove.
-* Volpe's nine, computed by `qubo_volpe`'s function.
-
-`random_seed` swaps the pretrained weights for seeded random ones, the control; seed 0 is
-the pretrainer's initialization.
+Two runs' `gnn_*` columns are comparable only when the weights hash in `describe_version()` agrees.
+`random_seed` swaps in seeded random weights as a control.
 """
 
 from __future__ import annotations
@@ -40,10 +30,10 @@ from bench.plugins.features.qubo_volpe import FEATURE_NAMES as VOLPE_FEATURE_NAM
 from bench.plugins.features.qubo_volpe import compute_volpe_features
 from bench.plugins.problems.qubo import load_qubo_matrix
 
-# Where `make gnn-pretrain` leaves the weights. Not a config key: see `parameters()`.
+# written by `make gnn-pretrain`
 DEFAULT_CHECKPOINT = Path("tools/qubo_gnn.npz")
 
-# Named in the order `qubo_gnn_model.pool` concatenates them.
+# in `qubo_gnn_model.pool`'s order
 EMBEDDING_COLUMNS: tuple[str, ...] = tuple(
     f"gnn_{statistic}_{dimension:02d}" for statistic in ("mean", "max", "std") for dimension in range(EMBEDDING_DIM)
 )
@@ -53,12 +43,7 @@ ARCHITECTURE = f"d{EMBEDDING_DIM}-L{NUM_LAYERS}"
 
 
 def load_weights(checkpoint_path: Path) -> dict[str, np.ndarray]:
-    """The pretrained weights, checked against the architecture they must fit.
-
-    A checkpoint left over from a different width loads perfectly happily and then
-    produces columns that are not the ones the model was trained on, so the shapes are
-    verified here rather than discovered as a shape error inside a shard.
-    """
+    """Loads the pretrained weights and checks their shapes against the architecture."""
     expected = initial_weights(0)
     with np.load(checkpoint_path, allow_pickle=False) as bundle:
         stored = {name: bundle[name] for name in bundle.files}
@@ -79,12 +64,11 @@ def load_weights(checkpoint_path: Path) -> dict[str, np.ndarray]:
 
 @EXTRACTORS.register
 class QuboGnnFeatureExtractor:
-    """Pool the node embeddings a frozen GNN gives an instance."""
+    """A feature extractor that pools a frozen GNN's node embeddings."""
 
     name = "qubo_gnn"
     problem_types = frozenset({"qubo"})
-    # An embedding dimension is a real number anywhere in the reals: no value of it
-    # could be reserved to mean "absent" without also being a legitimate activation.
+    # any real is a valid activation
     missing_sentinel = None
     categorical_columns = frozenset()
 
@@ -96,7 +80,7 @@ class QuboGnnFeatureExtractor:
     ) -> None:
         # None: the pretrained weights at `checkpoint`.
         self.random_seed = None if random_seed is None else int(random_seed)
-        # Accepted for a uniform interface, not enforced: a forward pass takes microseconds.
+        # accepted for a uniform interface, not enforced
         self.timeout_sec = float(timeout_sec)
         self.checkpoint = Path(checkpoint).resolve()
         self._weights: dict | None = None
@@ -106,7 +90,7 @@ class QuboGnnFeatureExtractor:
         return self.random_seed is None
 
     def feature_names(self) -> tuple[str, ...]:
-        """Every column this extractor emits, in the order it emits them."""
+        """Returns every column in emission order."""
         return EMBEDDING_COLUMNS + SCALE_HINT_COLUMNS + VOLPE_FEATURE_NAMES
 
     def precheck(self) -> None:
@@ -120,16 +104,11 @@ class QuboGnnFeatureExtractor:
                 f"  Produce them with 'make gnn-pretrain';"
                 f" see tools/qubo-gnn-pretrain/README.md."
             )
-        # Cheap, and it turns a stale checkpoint into a failure at load rather than in
-        # every shard.
+        # fail on a stale checkpoint here, not in every shard
         load_weights(self.checkpoint)
 
     def describe_version(self) -> dict[str, str]:
-        """The architecture and the weights: two runs' `gnn_*` columns mean the same only if these agree.
-
-        Tolerates a missing checkpoint: the conformance test describes every extractor, also on
-        hosts that never pretrained.
-        """
+        """Returns the architecture and weights identity. Tolerates a missing checkpoint."""
         version = {"qubo_gnn": "1", "architecture": ARCHITECTURE}
         if self.pretrained:
             if self.checkpoint.is_file():
@@ -143,26 +122,22 @@ class QuboGnnFeatureExtractor:
         return version
 
     def parameters(self) -> dict[str, object]:
-        """What inference needs to rebuild this extractor.
-
-        Not `checkpoint`: a path says where this host keeps the weights. Which weights they were
-        is in `describe_version()`, as a hash.
-        """
+        """Returns what inference needs to rebuild this extractor; excludes the host-specific checkpoint path."""
         return {
             "random_seed": self.random_seed,
             "timeout_sec": self.timeout_sec,
         }
 
     def assets(self) -> dict[str, Path]:
-        """The weights file the features depend on, which a model bundle must carry."""
+        """Returns the weights file a model bundle must carry."""
         return {"checkpoint": self.checkpoint} if self.pretrained else {}
 
     def _torch_weights(self) -> dict:
-        """The weights as torch tensors, loaded once per process."""
+        """Returns the weights as torch tensors, loaded once per process."""
         if self._weights is None:
             import torch
 
-            # Shards run as parallel processes; each taking every core would oversubscribe the machine.
+            # shards run as parallel processes
             torch.set_num_threads(1)
             arrays = load_weights(self.checkpoint) if self.pretrained else initial_weights(self.random_seed)
             self._weights = {name: torch.from_numpy(array) for name, array in arrays.items()}
@@ -182,7 +157,7 @@ class QuboGnnFeatureExtractor:
             qubo_matrix = load_qubo_matrix(instance_path)
             normalized_matrix, max_absolute_coefficient = normalize(qubo_matrix)
         except Exception as error:
-            # Any error: an exception escaping `extract` takes down the whole shard.
+            # an escaping exception kills the whole shard
             return ExtractionFailure(
                 instance_path.name,
                 FailureReason.PARSE_ERROR,
@@ -205,6 +180,6 @@ class QuboGnnFeatureExtractor:
 
         return {
             "instance": instance_path.name,
-            # From feature_names(), so every shard writes the same columns in the same order.
+            # same columns and order in every shard
             **{name: ("" if math.isnan(features[name]) else repr(features[name])) for name in self.feature_names()},
         }

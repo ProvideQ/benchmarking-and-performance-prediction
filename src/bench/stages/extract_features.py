@@ -1,7 +1,4 @@
-"""Compute the features for one shard of the instances.
-
-Writes two parts: the feature rows, and the instances that produced none, with the reason.
-"""
+"""Computes the features for one shard of the instances and records the failures."""
 
 from __future__ import annotations
 

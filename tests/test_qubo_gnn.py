@@ -1,17 +1,4 @@
-"""The GNN QUBO extractor: the properties that make its columns mean anything.
-
-An embedding is only a description of an instance if it depends on the instance and
-nothing else. Three things it must not depend on are tested here, because each of them
-would be invisible in the output if it were wrong -- the numbers would still look like
-an embedding:
-
-* the units the coefficients happen to be in,
-* the order the variables happen to be numbered in,
-* anything about the process that computed it.
-
-Torch is optional for the rest of the suite, so this module skips without it, as
-`test_qrisp_qaoa.py` does for Qrisp.
-"""
+"""Tests for the QUBO GNN feature extractor."""
 
 from __future__ import annotations
 
@@ -34,8 +21,7 @@ from bench.plugins.features.qubo_volpe import compute_volpe_features
 
 @pytest.fixture
 def extractor() -> QuboGnnFeatureExtractor:
-    """An untrained encoder: these properties hold for any weights, and this needs no
-    checkpoint, so the suite does not depend on one having been pretrained."""
+    """Returns an untrained encoder, so no checkpoint is needed."""
     return QuboGnnFeatureExtractor(random_seed=0)
 
 
@@ -58,12 +44,6 @@ def embedding_of(extractor, path) -> np.ndarray:
 
 
 def test_rescaling_the_matrix_moves_only_the_scale_hint(extractor, tmp_path):
-    """A QUBO and the same QUBO times ten are the same problem.
-
-    Same optimum, same ordering of assignments. The encoder reads the normalized matrix
-    so the embedding is identical, and the magnitude that was divided out is reported
-    as its own feature instead of being lost.
-    """
     matrix = symmetric_qubo(15, seed=7)
 
     base = extractor.extract(write(tmp_path, matrix, "base"))
@@ -76,21 +56,18 @@ def test_rescaling_the_matrix_moves_only_the_scale_hint(extractor, tmp_path):
 
 
 def test_renumbering_the_variables_does_not_change_the_embedding(extractor, tmp_path):
-    """The pooling is over nodes, so how the rows were ordered cannot matter."""
     matrix = symmetric_qubo(15, seed=11)
     permutation = np.random.default_rng(3).permutation(15)
 
     original = embedding_of(extractor, write(tmp_path, matrix, "original"))
     permuted = embedding_of(extractor, write(tmp_path, matrix[np.ix_(permutation, permutation)], "permuted"))
 
-    # float32 accumulates in whatever order the matmul chose, so this is exact only to
-    # single precision.
+    # exact only to float32 precision
     assert permuted == pytest.approx(original, abs=1e-5)
 
 
 def test_the_column_set_does_not_depend_on_the_instance(extractor, tmp_path):
-    """Shards take their CSV header from their first row and are then concatenated, so a
-    column set that varied with n would corrupt the merge rather than fail it."""
+    """Shards take their CSV header from the first row, so varying columns would corrupt the merge."""
     small = extractor.extract(write(tmp_path, symmetric_qubo(5), "small"))
     large = extractor.extract(write(tmp_path, symmetric_qubo(40), "large"))
 
@@ -100,8 +77,7 @@ def test_the_column_set_does_not_depend_on_the_instance(extractor, tmp_path):
 
 
 def test_one_variable_pools_to_zero_spread_rather_than_nan():
-    """A single node has a population standard deviation of zero. The sample estimator
-    would make it NaN, and a NaN here would be read downstream as 'not computed'."""
+    """Uses the population std; NaN would be read downstream as 'not computed'."""
     pooled = pool(np.array([[1.0, 2.0]]))
     assert np.all(np.isfinite(pooled))
     assert pooled[4:] == pytest.approx([0.0, 0.0])
@@ -125,8 +101,6 @@ def test_untrained_weights_come_from_the_seed(tmp_path):
 
 
 def test_volpe_columns_are_the_ones_qubo_volpe_would_have_produced(tmp_path):
-    """The two extractors share the function, so a run with both feature blocks stays
-    comparable to a run with only the statistics."""
     matrix = symmetric_qubo(14, seed=5)
     row = QuboGnnFeatureExtractor(random_seed=0).extract(write(tmp_path, matrix))
     expected = compute_volpe_features(matrix)
@@ -136,7 +110,6 @@ def test_volpe_columns_are_the_ones_qubo_volpe_would_have_produced(tmp_path):
 
 
 def test_an_all_zero_matrix_is_a_failure_not_a_row(extractor, tmp_path):
-    """It cannot be normalized, and it describes no problem."""
     failure = extractor.extract(write(tmp_path, np.zeros((6, 6))))
     assert isinstance(failure, ExtractionFailure)
     assert failure.reason is FailureReason.PARSE_ERROR
@@ -161,8 +134,6 @@ def test_an_unreadable_instance_is_a_failure(extractor, tmp_path):
 
 
 def test_precheck_rejects_a_checkpoint_of_the_wrong_shape(tmp_path):
-    """A checkpoint from a different width loads happily and then describes instances
-    with columns the model was never fitted on, so the shapes are checked up front."""
     wrong = {name: array[..., :1] for name, array in initial_weights(0).items()}
     path = tmp_path / "wrong.npz"
     np.savez(path, **wrong)
@@ -196,8 +167,7 @@ def test_the_version_pins_the_weights_that_produced_the_columns(tmp_path):
 
 
 def test_version_survives_an_absent_checkpoint():
-    """The conformance test constructs and describes every registered extractor, on
-    hosts that have never pretrained anything."""
+    """The conformance test describes every extractor, also on hosts without a checkpoint."""
     version = QuboGnnFeatureExtractor(checkpoint="does/not/exist.npz").describe_version()
     assert version["qubo_gnn"] == "1"
     assert "weights_sha256" not in version

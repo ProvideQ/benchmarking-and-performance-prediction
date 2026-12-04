@@ -1,4 +1,4 @@
-"""Fit one task's model for one solver, and score it on a stratified held-out split."""
+"""Fits one task's model for one solver and scores it on a stratified held-out split."""
 
 from __future__ import annotations
 
@@ -23,11 +23,7 @@ logger = logging.getLogger("train")
 
 
 def split_train_test(stratify_on: np.ndarray, test_fraction: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
-    """Hold out a test set.
-
-    Stratifies on labels the task supplies.
-    For `runtime_aft` those are the censoring indicator.
-    """
+    """Returns train and test indices, stratified on the task's labels."""
     indices = np.arange(len(stratify_on))
     return train_test_split(
         indices,
@@ -47,15 +43,11 @@ def bootstrap_metrics(
     seed: int,
     confidence: float = 0.95,
 ) -> dict[str, dict[str, float]]:
-    """A percentile interval for every metric, by resampling the test set.
-
-    Resamples rows and re-scores through `task.evaluate`.
-    """
+    """Returns a bootstrap percentile interval for every metric of the test set."""
     rng = np.random.default_rng(seed)
     count = len(features)
 
-    # Seeded from the full sample so every metric has an entry even if no resample
-    # could define it.
+    # keys from the full sample, so every metric gets an entry
     collected: dict[str, list[float]] = {name: [] for name in task.evaluate(model, features, targets, params)}
 
     for _ in range(samples):
@@ -89,7 +81,7 @@ def bootstrap_metrics(
 def metric_rows(
     test_metrics: dict[str, float], interval: dict[str, dict[str, float]], train_metrics: dict[str, float]
 ) -> pd.DataFrame:
-    """test_metrics.csv: the held-out metrics with their bootstrap interval, and the in-sample ones."""
+    """Returns the rows of test_metrics.csv."""
     rows = [
         {
             "metric": name,
@@ -116,7 +108,7 @@ def metric_rows(
 
 
 def split_shares(stratify_on: np.ndarray, train_index: np.ndarray, test_index: np.ndarray) -> pd.DataFrame:
-    """dataset_split.csv: the stratum's share on each side, to check the split kept it."""
+    """Returns the rows of dataset_split.csv: the stratum's share per split."""
     return pd.DataFrame(
         [
             {"split": split, "instances": len(index), "stratum_share": float(np.mean(stratify_on[index]))}
@@ -134,12 +126,11 @@ def model_manifest(
     artifacts: list[str],
     layout: RunLayout,
 ) -> dict[str, Any]:
-    """model.json: what makes a trained model self-describing."""
+    """Returns the content of model.json."""
     extractor = config.extractor
     return {
         "task": task,
         "solver": solver,
-        # How the labels were produced. A prediction means nothing without them.
         "solver_params": config.solver_params[solver],
         "problem_type": config.problem_type,
         "feature_extractor": plugin_record(extractor, extractor.parameters()),
@@ -199,7 +190,7 @@ def main() -> None:
         samples=int(params["bootstrap_samples"]),
         seed=int(params["seed"]),
     )
-    # In-sample, and not a result: only the gap to the test column means something.
+    # in-sample, for the overfitting check
     train_metrics = task.evaluate(model, train_features, train_targets, params)
     metric_rows(test_metrics, interval, train_metrics).to_csv(model_layout.test_metrics, index=False)
     split_shares(stratify_on, train_index, test_index).to_csv(model_layout.dataset_split, index=False)

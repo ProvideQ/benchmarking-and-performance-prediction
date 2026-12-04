@@ -1,4 +1,4 @@
-"""The `bench` command line: its commands exist and the run bookkeeping works."""
+"""Tests for the `bench` CLI."""
 
 from __future__ import annotations
 

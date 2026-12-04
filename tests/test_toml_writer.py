@@ -1,4 +1,4 @@
-"""The resolved config a run records must read back as the same document."""
+"""Tests for the TOML writer."""
 
 from __future__ import annotations
 
