@@ -54,6 +54,7 @@ off for experiments whose label is a duration.
 ```bash
 uv run pytest -q                                    # about a minute
 PROVIDEQ_TOOLBOX_SERVER_DIR=../toolbox-server uv run pytest -q   # also ProvideQ's real QAOA script
-uv run ruff check && uv run ruff format --check     # what CI runs
+uv run ruff check && uv run ruff format --check     # what CI runs, with the tests,
+                                                    # the docs build and the predictor image
 uv run --group docs mkdocs serve                    # this site, at http://127.0.0.1:8000
 ```

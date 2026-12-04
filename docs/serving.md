@@ -37,6 +37,8 @@ A bundle is refused at load in any of these cases:
    service would, checks the training archive's hash, and prints the bundle's sha256.
 3. Pin it in `serving/models.lock` (id, version, url, sha256) and rebuild the image:
    `docker build -f Dockerfile.predictor .` fetches every pinned bundle and checks its hash.
+   CI's `image` job does the same on every push and probes `/v1/health`, so a pin that does
+   not download or does not match fails there.
 
 Rolling back means reverting `models.lock` and rebuilding.
 
