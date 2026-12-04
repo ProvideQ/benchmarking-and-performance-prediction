@@ -33,3 +33,34 @@ jobs:
       - run: uv sync --frozen --only-group docs
       - name: Build the site, failing on any warning
         run: uv run --frozen --only-group docs mkdocs build --strict
+
+  # The prediction service's image, built as on the server. The build also downloads every
+  # bundle pinned in serving/models.lock and checks its hash, so a bad pin fails here.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the prediction service image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.predictor
+          tags: provideq-predictor:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start it and wait for /v1/health
+        run: |
+          docker run -d --name predictor -p 8090:8090 provideq-predictor:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8090/v1/health; then
+              echo
+              curl -sS http://localhost:8090/v1/ready || true
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs predictor
+          exit 1
