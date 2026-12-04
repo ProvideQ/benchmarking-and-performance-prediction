@@ -15,8 +15,9 @@ uv run --group docs mkdocs serve        # the documentation, at http://127.0.0.1
 
 ## Documentation
 
-The documentation is in [`docs/`](docs/index.md) and builds into a site with an API reference
-generated from the docstrings:
+The documentation is published at
+<https://provideq.github.io/benchmarking-and-performance-prediction/>. Its sources are in
+[`docs/`](docs/index.md), and the site includes an API reference generated from the docstrings:
 
 | | |
 |---|---|

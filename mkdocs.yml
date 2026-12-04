@@ -2,6 +2,7 @@ site_name: Benchmarking and performance prediction
 site_description: Benchmark optimization solvers and predict their performance for ProvideQ.
 repo_name: ProvideQ/benchmarking-and-performance-prediction
 repo_url: https://github.com/ProvideQ/benchmarking-and-performance-prediction
+site_url: https://provideq.github.io/benchmarking-and-performance-prediction/
 strict: true
 
 theme:
